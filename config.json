@@ -1,0 +1,117 @@
+{
+  "adb_path": "D:\\LDPlayer\\LDPlayer9\\adb.exe",
+  "device_serial": "emulator-5556",
+  "package_name": "com.fungames.thanthu",
+  "activity_name": "org.cocos2dx.lua.AppActivity",
+  "resolution": [1280, 720],
+  "diamond_guard": {
+    "allow_diamond_spend_general": false,
+    "allow_guild_mid_tier_diamond": true,
+    "allow_buy_full_stamina_diamond": true,
+    "allow_diamond_gacha_or_treasure": false,
+    "match_threshold": 0.75
+  },
+  "team_policy": {
+    "archetype": "Rong-Da-Bay",
+    "note": "Ưu tiên chủ lực endgame (Kyurem, Shiny Mega Tyranitar, Mega Garchomp, Mega Salamence). Không đầu tư tài nguyên hiếm/đá đột phá vào Tyranitar thường bậc S (dùng tạm chờ Mega Rayquaza / Shiny Mega Aerodactyl).",
+    "slots": [
+      {"slot": 1, "name": "Kyurem", "tier": "S+", "role": "core_mvp", "upgrade_level_skill": true, "upgrade_ornament_star": true, "farm_breakthrough": false, "nurture": true},
+      {"slot": 2, "name": "Shiny Mega Tyranitar", "tier": "S+ Shiny", "role": "core_tank", "upgrade_level_skill": true, "upgrade_ornament_star": true, "farm_breakthrough": true, "nurture": true},
+      {"slot": 3, "name": "Tyranitar (S)", "tier": "S", "role": "temp_placeholder", "upgrade_level_skill": false, "upgrade_ornament_star": false, "farm_breakthrough": false, "nurture": false},
+      {"slot": 4, "name": "Cynthia's Mega Garchomp", "tier": "S+", "role": "core_dps", "upgrade_level_skill": true, "upgrade_ornament_star": true, "farm_breakthrough": true, "nurture": false},
+      {"slot": 5, "name": "Zinnia Mega Salamence", "tier": "S+", "role": "core_dps", "upgrade_level_skill": true, "upgrade_ornament_star": true, "farm_breakthrough": true, "nurture": false},
+      {"slot": 6, "name": "Diancie", "tier": "S+", "role": "support", "upgrade_level_skill": true, "upgrade_ornament_star": false, "farm_breakthrough": false, "nurture": false}
+    ]
+  },
+  "gacha_policy": {
+    "diamond_free_only": true,
+    "save_tickets": true,
+    "gold_gacha_full_daily": true,
+    "gold_gacha_max_10x_batches": 10
+  },
+  "guild_policy": {
+    "donate_mid_tier_diamond": true,
+    "donate_count": 5
+  },
+  "stamina_purchase": {
+    "buy_full_daily": true,
+    "max_buys_per_run": 15
+  },
+  "material_farming": {
+    "mode": "from_breakthrough_missing_slot",
+    "stop_when_green_enough": true,
+    "use_50x_in_source": true,
+    "max_batches_per_stone": 4,
+    "stone_slots_xy": [[792, 482], [950, 482], [1032, 355]]
+  },
+  "nurture_policy": {
+    "mode": "normal_only",
+    "max_rolls_per_unit": 8
+  },
+  "gold_policy": {
+    "prefer_highest_gold_tier": true,
+    "shop_buy_energy_core_gold": true,
+    "never_refresh_shop_with_diamond": true
+  },
+  "aether_policy": {
+    "check_team_and_swap_fainted": true,
+    "synergy_tags": ["dragon", "rock", "flying", "phys_atk", "rage", "shield", "def_to_atk"],
+    "never_heal_when_full_hp": true,
+    "max_free_chest_opens": 1
+  },
+  "clone_battle_policy": {
+    "target_element": "ground",
+    "target_boss": "rhyperior",
+    "send_guild_and_group_invites": true,
+    "wait_for_teammates_seconds": 15
+  },
+  "modules": {
+    "auto_relaunch": true,
+    "claim_mail_and_friends": true,
+    "claim_online_town_and_tubao": true,
+    "claim_free_events": true,
+    "guild_mid_donate_and_claim": true,
+    "gacha_free_and_gold_full": true,
+    "complete_all_adventure": true,
+    "complete_daily_elite_and_ornament": true,
+    "arena_daily_free": true,
+    "complete_training_red_dots": true,
+    "claim_daily_quests": true,
+    "claim_achievements": true,
+    "buy_full_stamina": true,
+    "farm_needed_materials": true,
+    "upgrade_and_nurture_core": true
+  },
+  "loop_interval_seconds": 300,
+  "tap_jitter": 3,
+  "lobby_coords": {
+    "mail": [72, 132],
+    "checkin": [38, 250],
+    "friends": [38, 340],
+    "ranking": [38, 425],
+    "guild": [38, 515],
+    "online_reward": [530, 145],
+    "hlv_return": [625, 140],
+    "surprise_net": [815, 140],
+    "consecutive_surprise": [910, 140],
+    "growth_fund": [1005, 140],
+    "welfare": [1158, 140],
+    "invest": [295, 252],
+    "deals": [392, 252],
+    "lucky_scratch": [1130, 235],
+    "gold_plus": [858, 35],
+    "stamina_plus": [1235, 35],
+    "shop": [520, 665],
+    "gacha": [602, 665],
+    "pokedex": [688, 665],
+    "training": [775, 665],
+    "bag": [858, 665],
+    "quests": [942, 665],
+    "pocket": [1028, 665],
+    "formation": [1115, 665],
+    "town": [1200, 665],
+    "expedition": [898, 430],
+    "arena": [1100, 405],
+    "adventure": [1100, 515]
+  }
+}
