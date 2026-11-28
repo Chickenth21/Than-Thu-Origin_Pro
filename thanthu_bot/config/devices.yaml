@@ -1,0 +1,30 @@
+global:
+  adb_path: "D:\\LDPlayer\\LDPlayer9\\adb.exe"
+  ldconsole_path: "D:\\LDPlayer\\LDPlayer9\\ldconsole.exe"
+  package_name: "com.fungames.thanthu"
+  activity_name: "org.cocos2dx.lua.AppActivity"
+  resolution: [1280, 720]
+  dpi: 240
+  target_fps: 30
+  ocr_workers_per_tabs: 3
+  max_parallel_devices: 2
+
+devices:
+  - name: "LDPlayer-1"
+    device_id: "emulator-5556"
+    ld_index: 1
+    account_name: "HundredZ"
+    enabled: true
+    notes: "Tai khoan chinh Lv.62"
+
+  - name: "LDPlayer-1-2"
+    device_id: "emulator-5558"
+    ld_index: 2
+    account_name: "SubAccount"
+    enabled: false
+    notes: "Tai khoan phu (<10,000 KC) dung cho Test 1-KC va treo song song"
+
+telegram:
+  enabled: false
+  bot_token: ""
+  chat_id: ""

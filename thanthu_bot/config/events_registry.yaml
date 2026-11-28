@@ -1,0 +1,69 @@
+generic_whitelist:
+  - "nhan"
+  - "nhdn"
+  - "nhon"
+  - "nhan tat"
+  - "nhan nhanh"
+  - "nhan mien phi"
+  - "mien phi"
+  - "dung"
+  - "diem danh"
+  - "mo"
+
+generic_blacklist:
+  - "doi"
+  - "trao doi"
+  - "rut"
+  - "quay"
+  - "den"
+  - "di den"
+  - "toi"
+  - "mua"
+  - "fxu"
+  - "nap"
+  - "phat"
+  - "mo khoa"
+  - "gia han"
+  - "nang cap"
+  - "thay doi"
+  - "tu bo"
+
+post_click_spend_keywords:
+  - "tieu hao"
+  - "xac nhan mua"
+  - "khong du"
+  - "nap them"
+  - "fxu"
+  - "vnd"
+  - "mo khoa"
+  - "gia han"
+
+skip_paid_tiles:
+  - "nap"
+  - "vinh vien"
+  - "sale"
+  - "quay may"
+  - "khoi dau"
+  - "dau tu"
+  - "giang lam"
+  - "giang lan"
+  - "duyen than thu"
+  - "tan thu"
+
+plugins:
+  lucky_box:
+    enabled: true
+    module: "modules.events_plugins.lucky_box"
+    keywords: ["bat ngo", "ap den", "lucky box"]
+  carnival:
+    enabled: true
+    module: "modules.events_plugins.carnival"
+    keywords: ["carnival", "le hoi"]
+  mystery_explore:
+    enabled: true
+    module: "modules.events_plugins.mystery_explore"
+    keywords: ["tham hiem", "ky thu"]
+  pocket_search:
+    enabled: true
+    module: "modules.events_plugins.pocket_search"
+    keywords: ["tim kiem", "kho bau", "truy tim"]

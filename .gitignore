@@ -17,3 +17,7 @@ logs/
 Thumbs.db
 .vscode/
 .idea/
+
+# Runtime per-device state
+thanthu_bot/data/*.json
+

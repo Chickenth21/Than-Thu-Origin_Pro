@@ -1,0 +1,39 @@
+reset_hour: 5
+reset_cooldown_minutes: 15
+loop_interval_seconds: 300
+overflow_stamina_pct: 0.85
+sleep_drain_start_hour: 22
+arena_snipe_hour: 21
+elemental_recheck_minutes: 12
+row2_full_grid_scan_interval_minutes: 360
+
+poke_feast_windows:
+  - name: "breakfast"
+    start_hour: 7
+    end_hour: 10
+  - name: "lunch"
+    start_hour: 12
+    end_hour: 15
+  - name: "dinner"
+    start_hour: 18
+    end_hour: 21
+  - name: "supper"
+    start_hour: 21
+    end_hour: 24
+
+rest_break:
+  enabled: true
+  every_minutes: 120
+  duration_minutes: 15
+
+watchdog:
+  active_timeout_sec: 180
+  battle_timeout_sec: 300
+  max_restarts_before_reboot: 3
+  restart_window_minutes: 15
+  similarity_threshold: 0.99
+
+humanizer:
+  offset_px: 5
+  delay_min_sec: 0.8
+  delay_max_sec: 2.0

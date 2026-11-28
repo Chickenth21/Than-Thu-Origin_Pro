@@ -1,0 +1,28 @@
+allow_fxu: false
+allow_diamond_spend_general: false
+min_diamond_reserve: 50000
+default_module_max_kc: 0
+
+module_limits_kc:
+  daily_basic: 0
+  economy_free: 0
+  adventure_daily: 0
+  arena_indigo: 0
+  guild: 0
+  stamina: 0
+  adventure_road: 0
+  aether_paradise: 0
+  elemental_trial: 0
+  events_scanner: 30
+  fishing: 0
+
+feature_flags:
+  allow_poke_feast_makeup_10kc: true
+  allow_guild_mid_tier_diamond: false
+  allow_buy_stamina_diamond: false
+  never_refresh_shop_with_diamond: true
+
+gold_policy:
+  min_reserve_million: 15.0
+  gacha_reserve_million: 20.0
+  buy_fishing_bait: true

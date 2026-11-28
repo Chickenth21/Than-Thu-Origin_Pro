@@ -1,0 +1,243 @@
+screen:
+  width: 1280
+  height: 720
+
+rois:
+  top_bar_gold: [730, 10, 852, 52]
+  top_bar_diamonds: [910, 10, 1038, 52]
+  top_bar_stamina: [1115, 10, 1222, 52]
+  top_bar_luminance: [735, 10, 1225, 52]
+  top_bar_baseline_peak_v: 238.0
+  top_bar_dim_ratio: 0.65
+
+  row1_strip: [440, 115, 1230, 165]
+  row1_icon_y: 98
+  row2_strip: [180, 212, 1265, 275]
+  row2_icon_y: 185
+  row2_red_dot_roi: [180, 140, 1265, 220]
+
+  lobby_tham_hiem_roi: [760, 220, 1040, 580]
+  lobby_right_banners_roi: [1000, 385, 1240, 565]
+  screen_header_roi: [70, 10, 520, 75]
+  modal_spend_confirm_roi: [340, 210, 940, 520]
+
+lobby_coords:
+  mail: [72, 132]
+  checkin: [42, 272]
+  friends: [38, 340]
+  ranking: [38, 425]
+  guild: [36, 495]
+  online_reward: [520, 118]
+  hlv_return: [620, 98]
+  surprise_net: [902, 98]
+  welfare: [1174, 98]
+  shop: [520, 665]
+  gacha: [602, 665]
+  pokedex: [688, 665]
+  training: [775, 665]
+  bag: [858, 665]
+  quests: [942, 665]
+  pocket: [1028, 665]
+  formation: [1115, 665]
+  town: [1200, 665]
+  expedition: [898, 430]
+  arena: [1100, 405]
+  adventure: [1100, 468]
+  back_btn: [66, 42]
+  speed_booster: [440, 18]
+
+speed_booster_coords:
+  icon: [440, 18]
+  minus: [511, 359]
+  plus: [769, 359]
+  value_roi: [580, 325, 700, 395]
+  close_x: [1031, 249]
+
+modal_close_fallbacks:
+  - [1243, 185]
+  - [1096, 181]
+  - [1203, 98]
+  - [1210, 82]
+  - [1170, 155]
+  - [1200, 100]
+  - [1072, 232]
+  - [1118, 125]
+  - [904, 190]
+  - [1162, 114]
+  - [1162, 160]
+  - [1038, 130]
+  - [1078, 152]
+  - [808, 190]
+
+guild_coords:
+  training_center: [145, 450]
+  wish_room: [705, 385]
+  donate_hall: [925, 360]
+  daily_pack: [1025, 560]
+  lixi_icon: [1205, 650]
+  boss_torii: [648, 300]
+  boss_reward_chest: [1215, 645]
+
+road_stages:
+  - [126, 260]
+  - [359, 465]
+  - [667, 465]
+  - [900, 260]
+  - [1134, 465]
+
+elemental_coords:
+  - [[340, 260], [200, 310, 470, 370]]
+  - [[945, 260], [810, 310, 1080, 370]]
+  - [[255, 465], [110, 515, 390, 575]]
+  - [[1045, 465], [900, 515, 1180, 575]]
+
+team_policy:
+  archetype: "Rong-Da-Bay"
+  carry_priority_slots: [1, 5, 4, 2, 6]
+  locked_slots: [3]
+
+adventure_road_coords:
+  entry: [590, 400]
+  modal_close_x: [955, 112]
+  modal_close_outer: [1150, 120]
+  challenge_btn_roi: [560, 460, 1120, 680]
+  start_battle_roi: [1020, 600, 1265, 705]
+  sweep_all_roi: [1060, 615, 1270, 705]
+  reset_btn: [995, 661]
+  reset_status_roi: [890, 625, 1085, 695]
+
+elemental_trial_coords:
+  entry: [1205, 400]
+  entry_fallback: [1150, 400]
+  room_header_roi: [120, 10, 600, 75]
+  attempts_roi: [540, 140, 1120, 230]
+  invite_guild: [725, 455]
+  invite_group: [725, 515]
+  start_battle: [725, 650]
+  start_battle_roi: [560, 600, 920, 700]
+  records_btn: [80, 345]
+  records_red_dot_roi: [45, 305, 115, 385]
+  note: "Khong bam Tu bo [875, 650]; thoat giu phong bang back_btn [66, 42] theo chuan v3.2"
+
+aether_coords:
+  adventure_swipe: [1050, 400, 260, 400]
+  entry: [300, 400]
+  card_scan_bands:
+    - [195, 248, 175, 255]
+    - [248, 302, 238, 315]
+    - [270, 340, 260, 330]
+  card_tap_y: 410
+  card_body_y: [475, 605]
+  team_btn: [725, 650]
+  team_tray_xs: [92, 192, 292, 392, 492, 592, 692, 792, 892]
+  free_chest_green_roi: [855, 550, 955, 585]
+  chest_open_roi: [800, 575, 1000, 655]
+  chest_skip_roi: [270, 575, 490, 655]
+  floor_status_roi: [15, 600, 385, 665]
+  milestone_reward_btn: [1090, 640]
+  milestone_red_dot_roi: [1020, 595, 1145, 690]
+
+events_coords:
+  checkin:
+    cumulative_btn_roi: [130, 540, 260, 630]
+    milestone_chest_xs: [525, 700, 885]
+    milestone_chest_y: 565
+    daily_btn_roi: [920, 530, 1140, 645]
+  hlv_return:
+    tab_x: 145
+    tab_ys: [145, 222, 298, 372]
+    sub_tab_xs: [320, 470]
+    sub_tab_y: 290
+    progress_chest: [1175, 228]
+  lucky_box:
+    quests_btn: [85, 625]
+    quests_close: [955, 128]
+    scissors_roi: [1140, 10, 1255, 55]
+    grand_prize_slot: [165, 345]
+    grand_prize_pick1: [420, 295]
+    grid_xs: [425, 535, 645, 755]
+    grid_ys: [200, 300, 400, 505]
+    round_chest: [165, 625]
+  surprise_net:
+    tab_x: 95
+    tab_login_y: 230
+    tab_quests_y: 380
+    tab_hunt_y: 160
+    quests_claim_all: [1100, 665]
+    draw_1x: [360, 630]
+    cumulative_btn: [1120, 490]
+    cumulative_claim_all: [955, 610]
+  activity_4_rails:
+    rail_le_hoi: [92, 130]
+    rail_han_gio: [92, 242]
+    rail_phuc_loi: [92, 354]
+    han_gio_sub_x: 233
+    han_gio_sub_ys: [205, 290, 465]
+    han_gio_rebate_ys: [620, 555]
+    phuc_loi_sub_x: 239
+    phuc_loi_sub_ys: [127, 210, 295, 380]
+    poke_feast_meals:
+      - [429, 629]
+      - [667, 630]
+      - [907, 629]
+      - [1145, 629]
+  row2:
+    swipe_left_visible: [380, 195, 1150, 195]
+    swipe_right_visible: [1150, 195, 380, 195]
+    black_friday_free: [970, 352]
+    black_friday_close: [1096, 181]
+    carnival_day_xs: [213, 375, 540, 705, 870]
+    carnival_day_y: 218
+    carnival_sub_x: 208
+    carnival_sub_ys: [284, 352]
+    carnival_box: [201, 580]
+    carnival_close: [1207, 79]
+    uudai_free_btn: [620, 343]
+    uudai_free_roi: [537, 318, 710, 372]
+    adventure_pass_quests: [60, 345]
+    adventure_pass_rewards: [60, 215]
+    adventure_pass_claim_all: [1126, 655]
+    mystery_explore_quests: [196, 645]
+    mystery_explore_claim_all: [1015, 622]
+    mystery_explore_close: [1118, 125]
+    mystery_explore_nodes:
+      - [285, 490]
+      - [352, 360]
+      - [510, 245]
+      - [520, 430]
+      - [732, 372]
+      - [825, 490]
+      - [665, 550]
+      - [865, 270]
+      - [1025, 265]
+      - [1198, 315]
+      - [1095, 420]
+      - [945, 390]
+      - [1010, 505]
+      - [1195, 575]
+    nang_dong_claim_all: [1120, 210]
+    login_7day_close: [1170, 155]
+    pocket_search_quests: [285, 560]
+    pocket_search_flips_roi: [220, 505, 405, 545]
+    pocket_search_grid_xs: [430, 570, 710, 850]
+    pocket_search_grid_ys: [210, 325, 440, 555]
+    pocket_search_close: [1200, 100]
+    draw_1000_close: [1243, 185]
+
+fishing_coords:
+  adventure_swipe: [1050, 400, 260, 400]
+  entry: [690, 400]
+  hub_attempts_roi: [1010, 600, 1270, 645]
+  enter_shore_btn: [1165, 655]
+  shore_attempts_roi: [1050, 658, 1265, 708]
+  cast_hold_btn: [1160, 565]
+  bait_count_roi: [605, 640, 678, 694]
+  bait_bag_btn: [632, 645]
+  bait_plus_10: [800, 382]
+  bait_confirm_buy: [639, 474]
+  bait_close_bag: [1115, 118]
+  bar_red_cap_roi: [668, 120, 708, 155]
+  bar_yellow_progress_roi: [720, 140, 736, 590]
+  bar_track_strip_roi: [665, 155, 708, 575]
+  level_btn: [65, 645]
+  dex_btn: [165, 645]

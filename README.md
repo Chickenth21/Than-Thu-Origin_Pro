@@ -1,43 +1,43 @@
-# Bot Tự Động Chơi Thần Thú Origin (LDPlayer + ADB)
+# Bot Tự Động Chơi Thần Thú Origin v3.2 (Multi-Account LDPlayer + ADB)
 
-Bot Python tự động điều khiển **Thần Thú Origin** (`com.fungames.thanthu`) qua ADB trên LDPlayer theo chu trình 3 giai đoạn đầu ngày cho đội hình **Rồng - Đá - Bay**.
+Bot Python tự động điều khiển **Thần Thú Origin** (`com.fungames.thanthu`) qua ADB trên nhiều tab LDPlayer (`1280x720`, DPI `240`, `30 FPS`), tích hợp bảo vệ Kim Cương / FXu 3 lớp, `RapidOcrPool`, Watchdog đa trạng thái, State Manager theo thiết bị và hệ thống sự kiện 3 tầng cắm rút nóng.
 
-## Cấu trúc Dự án
-- [`run_bot.py`](file:///d:/Thần%20Thú%20Origin/run_bot.py) — File chạy chính (CLI tiếng Việt, ghi log vào `logs/bot.log`).
-- [`game_bot.py`](file:///d:/Thần%20Thú%20Origin/game_bot.py) — State machine tự phục hồi về sảnh, các module 3 giai đoạn và lớp bảo vệ Kim Cương.
-- [`adb_client.py`](file:///d:/Thần%20Thú%20Origin/adb_client.py) — Giao tiếp ADB LDPlayer (`exec-out screencap`, `tap`, `swipe`, tự mở game).
-- [`vision.py`](file:///d:/Thần%20Thú%20Origin/vision.py) — Template matching (hỗ trợ đường dẫn Unicode tiếng Việt), nhận diện chấm đỏ, kiểm tra đủ đá (`is_stone_enough_in_source`), đánh giá bồi dưỡng (`evaluate_nurture_result`), và chặn tiêu Kim Cương (`has_diamond_cost_prompt`).
-- [`config.json`](file:///d:/Thần%20Thú%20Origin/config.json) — Cấu hình ADB, chính sách đội hình (`team_policy`), quy tắc gacha/Guild/Thể lực/Bồi dưỡng.
-- [`TEAM_STRATEGY.md`](file:///d:/Thần%20Thú%20Origin/TEAM_STRATEGY.md) — Chiến lược chi tiết team **Rồng - Đá - Bay** & sự kiện cho nick `HundredZ`.
-- `templates/` — Bộ 33 ảnh mẫu cắt chuẩn `1280x720`.
+## Tài liệu & Kiến trúc
+- [`Master_Plan_v3.2.md`](file:///d:/Thần%20Thú%20Origin/Master_Plan_v3.2.md) — Kiến trúc tổng thể v3.2, 7 chuẩn Core, cơ chế 3 Chặng & 6 bài test nghiệm thu.
+- [`TEAM_STRATEGY.md`](file:///d:/Thần%20Thú%20Origin/TEAM_STRATEGY.md) — Chiến lược đội hình **Rồng - Đá - Bay** (Core 5 slots `[1, 5, 4, 2, 6]`, khóa Slot 3).
+- `thanthu_bot/` — Mã nguồn bot v3.2 hoàn chỉnh đủ **11 module (3 Chặng)**:
+  - **Chặng 1 (Cơ bản & Daily MVP)**: `daily_basic`, `economy_free`, `adventure_daily`, `guild`, `arena_indigo`, `stamina`.
+  - **Chặng 2 (PvE chuyên sâu & Sự kiện 3 tầng)**: `adventure_road`, `elemental_trial` (ưu tiên Boss `S`, giữ phòng không bấm `Từ bỏ`), `aether_paradise` (7 tầng, tách thẻ `w>350px`), `events_scanner` + `modules/events_plugins/` (`lucky_box`, `carnival`, `mystery_explore`, `pocket_search`).
+  - **Chặng 3 (Real-time, Multi-Instance & Giám sát)**: `fishing` (persistent `sendevent` Protocol A/B + `try..finally touch_up()` + `Bộ tăng tốc x3<->x1`), đa luồng `ThreadPoolExecutor`, Telegram alert/summary (`utils/telegram_bot.py`).
 
 ## Lệnh chạy Bot
 
-Kiểm tra nhận diện không bấm màn hình (`--dry-run`):
+Liệt kê thiết bị & module (lọc theo `--stage 1|2|3|all`):
 ```powershell
-.\.venv\Scripts\python.exe run_bot.py --dry-run
+.\.venv\Scripts\python.exe thanthu_bot\main.py --list-devices
+.\.venv\Scripts\python.exe thanthu_bot\main.py --list-modules
+.\.venv\Scripts\python.exe thanthu_bot\main.py --list-modules --stage 2
 ```
 
-Chạy 1 chu kỳ đầy đủ 3 giai đoạn đầu ngày (`--once`):
+Kiểm tra tầng Core trên LDPlayer đang mở:
 ```powershell
-.\.venv\Scripts\python.exe run_bot.py --once
+.\.venv\Scripts\python.exe thanthu_bot\main.py --check-core
 ```
 
-Chạy treo máy tự động lặp lại mỗi 5 phút (`--loop`, `Ctrl+C` để dừng):
+Chạy thử hoặc chạy 1 chu kỳ (toàn bộ 3 Chặng hoặc từng Chặng / module):
 ```powershell
-.\.venv\Scripts\python.exe run_bot.py --loop
+.\.venv\Scripts\python.exe thanthu_bot\main.py --once --dry-run
+.\.venv\Scripts\python.exe thanthu_bot\main.py --once
+.\.venv\Scripts\python.exe thanthu_bot\main.py --once --stage 2 --device emulator-5556
+.\.venv\Scripts\python.exe thanthu_bot\main.py --once --module elemental_trial --device emulator-5556
 ```
 
-Chạy lẻ từng module:
+Chạy treo máy đa tài khoản (`--loop` + `--max-workers`, `Ctrl+C` để dừng):
 ```powershell
-.\.venv\Scripts\python.exe run_bot.py --once --module farm_needed_materials
-.\.venv\Scripts\python.exe run_bot.py --once --module upgrade_and_nurture_core
-.\.venv\Scripts\python.exe run_bot.py --once --module claim_daily_quests
+.\.venv\Scripts\python.exe thanthu_bot\main.py --loop --max-workers 2
 ```
 
-## Quy tắc Bảo vệ Tài nguyên tích hợp trong Bot
-1. **Cấm tuyệt đối dùng KC để quay/rút**: Không có fallback tap mù tại các màn hình kết quả quay; tab KC chỉ bấm khi thấy nút `Miễn phí`, giữ nguyên Vé tích lũy; tab Vàng quay full 100/100 lượt ngày.
-2. **Chỉ 2 khoản KC được phép theo cấu hình**: Cống hiến Guild mốc Trung (5/5) và Mua full Thể lực ngày (dừng ngay khi đạt giới hạn VIP).
-3. **Dừng quét ngay khi đủ đá**: `is_stone_enough_in_source()` kiểm tra màu xanh của dòng `Có: X/185`; hễ đủ là đóng bảng và dừng quét ngay.
-4. **Smart Bồi dưỡng (`Thường`)**: Chỉ bấm `Lưu` khi chỉ số tăng xanh vượt trội đỏ, tránh tụt Lực Chiến.
-5. **Bỏ qua pet dùng tạm**: Slot 3 (`Tyranitar S`) bị khóa đầu tư trong `config.json`; khi nâng cấp sang `Mega Rayquaza`, chỉ cần đổi cờ `true` cho slot 3.
+Chạy bộ test nghiệm thu 6 tiêu chuẩn v3.2 (offline):
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover -s thanthu_bot\tests -v
+```
