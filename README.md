@@ -5,10 +5,10 @@ Bot Python tự động điều khiển **Thần Thú Origin** (`com.fungames.th
 ## Tài liệu & Kiến trúc
 - [`Master_Plan_v3.2.md`](file:///d:/Thần%20Thú%20Origin/Master_Plan_v3.2.md) — Kiến trúc tổng thể v3.2, 7 chuẩn Core, cơ chế 3 Chặng & 6 bài test nghiệm thu.
 - [`TEAM_STRATEGY.md`](file:///d:/Thần%20Thú%20Origin/TEAM_STRATEGY.md) — Chiến lược đội hình **Rồng - Đá - Bay** (Core 5 slots `[1, 5, 4, 2, 6]`, khóa Slot 3).
-- `thanthu_bot/` — Mã nguồn bot v3.2 hoàn chỉnh đủ **11 module (3 Chặng)**:
-  - **Chặng 1 (Cơ bản & Daily MVP)**: `daily_basic`, `economy_free`, `adventure_daily`, `guild`, `arena_indigo`, `stamina`.
-  - **Chặng 2 (PvE chuyên sâu & Sự kiện 3 tầng)**: `adventure_road`, `elemental_trial` (ưu tiên Boss `S`, giữ phòng không bấm `Từ bỏ`), `aether_paradise` (7 tầng, tách thẻ `w>350px`), `events_scanner` + `modules/events_plugins/` (`lucky_box`, `carnival`, `mystery_explore`, `pocket_search`).
-  - **Chặng 3 (Real-time, Multi-Instance & Giám sát)**: `fishing` (persistent `sendevent` Protocol A/B + `try..finally touch_up()` + `Bộ tăng tốc x3<->x1`), đa luồng `ThreadPoolExecutor`, Telegram alert/summary (`utils/telegram_bot.py`).
+- `thanthu_bot/` — Mã nguồn bot v3.2 hoàn chỉnh đủ **14 module (3 Chặng)**:
+  - **Chặng 1 (Cơ bản & Daily MVP — 8 module)**: `daily_basic` (+ `Huy chương`, `Hướng dẫn tăng trưởng`, `Hoopa`), `town` (`Thu thập`, `Điều phái Nghỉ Dưỡng`, `Đài ước nguyện`, `Tiệc thị trấn`), `economy_free`, `adventure_daily` (auto-skip Phụ bản cũ từ `Lv.90+`), `guild` (+ `Guild Thực tiễn`), `arena_indigo` (+ `Dự đoán` Liên đấu), `training` (`Hộ chiếu`, `Thiết bị`, `Thiên phú`, `Vật tổ free`, `Mega`), `stamina` (xả Core 5 + fallback `Ải Khó`).
+  - **Chặng 2 (PvE chuyên sâu, Nâng cấp & Sự kiện 3 tầng — 5 module)**: `adventure_road`, `elemental_trial` (ưu tiên Boss `S`, giữ phòng không bấm `Từ bỏ`), `aether_paradise` (`Vượt tầng nhanh` Trợ lý + 7 tầng tách thẻ `w>350px`), `events_scanner` + `modules/events_plugins/` (**6 plugin**: `lucky_box`, `carnival`, `mystery_explore`, `mining_treasure`, `lucky_flip` 4×4, `pocket_search` 4×5), `pocket_power` (Core 5, Bảo vật đều `Lv.31`, Đột phá trước Trang sức, Bồi dưỡng Thường xanh > đỏ).
+  - **Chặng 3 (Real-time, Multi-Instance & Giám sát — 1 module)**: `fishing` (persistent `sendevent` Protocol A/B + `try..finally touch_up()` + `Bộ tăng tốc x3<->x1`), đa luồng `ThreadPoolExecutor`, Telegram alert/summary (`utils/telegram_bot.py`).
 
 ## Lệnh chạy Bot
 
@@ -37,7 +37,7 @@ Chạy treo máy đa tài khoản (`--loop` + `--max-workers`, `Ctrl+C` để d�
 .\.venv\Scripts\python.exe thanthu_bot\main.py --loop --max-workers 2
 ```
 
-Chạy bộ test nghiệm thu 6 tiêu chuẩn v3.2 (offline):
+Chạy bộ test nghiệm thu (offline):
 ```powershell
 .\.venv\Scripts\python.exe -m unittest discover -s thanthu_bot\tests -v
 ```

@@ -36,6 +36,10 @@ class EventsScannerTask(BaseTask):
         return self.ctx.bot_cfg.regions.get("events_coords", {})
 
     def _capture_unknown_event(self, img, label: str) -> None:
+        mid_txt = self.ocr.normalize_vn(self.ocr.read_text(img, roi=(340, 120, 1180, 630), upscale=1.4))
+        if "fxu" in mid_txt or "uu dai khoi dau" in mid_txt or "tang ruong chon s+" in mid_txt:
+            self.log.info("[Row2] Bỏ qua gói nạp FXu (%s), không lưu unknown_events.", label)
+            return
         slug = re.sub(r"[^a-z0-9_]+", "_", self.ocr.normalize_vn(label or "unknown"))[:32].strip("_") or "event"
         done_key = f"unknown_ev_{slug}"
         if self.state.is_done_today(done_key):
@@ -192,12 +196,19 @@ class EventsScannerTask(BaseTask):
 
         hdr = self.ocr.normalize_vn(self.ocr.read_text(cur_ev, roi=tuple(self.rois.get("screen_header_roi", [70, 10, 520, 75])), upscale=1.6))
         banner = self.ocr.normalize_vn(self.ocr.read_text(cur_ev, roi=(65, 55, 860, 165), upscale=1.5))
-        if any(pk in hdr for pk in ("nap", "vinh vien", "hoan tra nap", "the thang")):
-            self.log.info("[Row2] Bỏ qua màn hình nạp '%s'.", hdr)
+        mid_pack = self.ocr.normalize_vn(self.ocr.read_text(cur_ev, roi=(340, 120, 1180, 630), upscale=1.4))
+        if (
+            any(pk in hdr for pk in ("nap", "vinh vien", "hoan tra nap", "the thang", "fxu"))
+            or any(pk in banner for pk in ("fxu", "khoi dau"))
+            or any(pk in mid_pack for pk in ("fxu", "uu dai khoi dau"))
+        ):
+            self.log.info("[Row2] Bỏ qua màn hình nạp/gói FXu '%s'.", hdr or "fxu_pack")
+            self.tap(1076, 152, delay=0.5, fast=True)
             return
 
-        # Tier 3: Hot-loaded Weekly Event Plugins (carnival, mystery_explore, pocket_search, lucky_box)
-        for plugin in self.plugins:
+        # Tier 3: Hot-loaded Weekly Event Plugins (ensure mining_treasure runs before pocket_search)
+        ordered_plugins = sorted(self.plugins, key=lambda p: 0 if p.name == "mining_treasure" else 1)
+        for plugin in ordered_plugins:
             if plugin.matches(lbl_compact, hdr, banner):
                 if plugin.execute(self, cur_ev):
                     return
@@ -237,17 +248,32 @@ class EventsScannerTask(BaseTask):
             self.claim_safe_buttons(roi=(240, 200, 1210, 480), max_clicks=4, use_whitelist=True)
             return
 
-        if "aether" in lbl_compact or "aether" in hdr:
-            self.claim_safe_buttons(roi=(240, 180, 1210, 460), max_clicks=4, use_whitelist=True)
+        if any(k in lbl_compact for k in ("aether", "thevu", "ethi", "ethereum")) or any(k in hdr for k in ("aether", "ethereum", "thong hanh")):
+            ax, ay = tuple(row2.get("ethereum_claim_all", [1140, 290]))
+            im_eth = self.cap()
+            if is_orange_btn(im_eth, int(ax), int(ay)) and not self.guard.is_paid_button(im_eth, (1040, 250, 1240, 330)):
+                eth_txt = self.ocr.normalize_vn(self.ocr.read_text(im_eth, roi=(1040, 250, 1240, 330), upscale=1.8))
+                if "nhan" in eth_txt and "mua" not in eth_txt:
+                    self.tap(int(ax), int(ay), label="Nhận tất cả Thẻ thông hành Ethereum", delay=0.95)
+                    self.navigator.dismiss_popups(max_steps=2)
+            self.claim_safe_buttons(roi=(200, 180, 1230, 460), max_clicks=4, use_whitelist=True, extra_blacklist=("mua",))
             return
 
-        if "7ngay" in lbl_compact or "7 ngay" in hdr or "7 ngay" in banner:
+        if any(k in lbl_compact for k in ("lehoichiendau", "johetchiendau", "chiendau")) or "le hoi chien dau" in hdr:
+            if find_red_dots(cur_ev, roi=(1175, 595, 1275, 705)):
+                self.tap(1225, 650, label="Mở Sự kiện (Lễ hội chiến đấu)", delay=1.0)
+                if not self.navigator.is_home(self.cap()):
+                    self.claim_safe_buttons(roi=(200, 160, 1220, 680), max_clicks=5, use_whitelist=True)
+            self.log.info("[Row2] Đã kiểm tra Lễ hội chiến đấu (0 KC).")
+            return
+
+        if "7ngay" in lbl_compact or "zngay" in lbl_compact or "7 ngay" in hdr or "7 ngay" in banner:
             self.claim_safe_buttons(roi=(960, 260, 1210, 680), max_clicks=6, use_whitelist=True)
             cx, cy = tuple(row2.get("login_7day_close", [1170, 155]))
             self.tap(int(cx), int(cy), label="Đóng Đăng nhập 7 Ngày", delay=0.65)
             return
 
-        if "1000" in lbl_compact or "1000" in hdr or "1trong3" in lbl_compact or "luotru" in lbl_compact or "tooo" in lbl_compact:
+        if "1000" in lbl_compact or "1000" in hdr or "1trong3" in lbl_compact or "luotru" in lbl_compact or "tooo" in lbl_compact or "to0o" in lbl_compact or "lugtru" in lbl_compact:
             self.claim_safe_buttons(roi=(200, 160, 1220, 680), max_clicks=3, use_whitelist=True, extra_blacklist=("cap 63",))
             cx, cy = tuple(row2.get("draw_1000_close", [1243, 185]))
             self.tap(int(cx), int(cy), label="Đóng 1000 lượt rút", delay=0.7)
@@ -289,7 +315,9 @@ class EventsScannerTask(BaseTask):
         visited_keys: set[str] = set()
 
         for swipe_dir, sw in (("left_visible", sw_left), ("right_visible", sw_right)):
-            self.navigator.go_home()
+            if not self.navigator.go_home():
+                self.log.warning("[Row2] Không thể về Home an toàn -> bỏ qua quét Row2 (%s).", swipe_dir)
+                return
             self.swipe(int(sw[0]), int(sw[1]), int(sw[2]), int(sw[3]), duration_ms=350, delay=0.75)
 
             lob = self.cap()

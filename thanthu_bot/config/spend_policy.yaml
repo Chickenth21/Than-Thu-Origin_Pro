@@ -5,15 +5,18 @@ default_module_max_kc: 0
 
 module_limits_kc:
   daily_basic: 0
+  town: 0
   economy_free: 0
   adventure_daily: 0
   arena_indigo: 0
   guild: 0
+  training: 0
   stamina: 0
   adventure_road: 0
   aether_paradise: 0
   elemental_trial: 0
   events_scanner: 30
+  pocket_power: 0
   fishing: 0
 
 feature_flags:
@@ -24,5 +27,8 @@ feature_flags:
 
 gold_policy:
   min_reserve_million: 15.0
+  active_skill_reserve_million: 30.0
   gacha_reserve_million: 20.0
+  even_held_item_target_lv: 31
+  max_nurture_rolls_per_unit: 8
   buy_fishing_bait: true

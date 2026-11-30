@@ -16,7 +16,7 @@ def plan_lucky_flip_next_cells(
     cols: int = 5,
 ) -> List[Tuple[int, int]]:
     """
-    Lucky Flip horizontal-row algorithm:
+    Lucky Flip / Bingo horizontal-row algorithm:
     - Once any prize cell (r, c) is revealed, prioritize remaining cells in the same row `r`.
     - Before hitting any prize, probe column 0 top-to-bottom.
     """
@@ -37,16 +37,20 @@ def plan_lucky_flip_next_cells(
 
 
 class PocketSearchPlugin(EventPlugin):
-    """Tier 3 plugin for 'Tìm Kiếm Pocket' / 'Truy tìm kho báu' (0 KC)."""
+    """Tier 3 plugin for 'Tìm Kiếm Pocket' Bingo 4x5 (Wind #25, 0 KC; yields if Mining UI)."""
 
     name = "pocket_search"
     keywords: Tuple[str, ...] = ("tim kiem", "kho bau", "truy tim")
 
     def execute(self, scanner: Any, cur_img: np.ndarray) -> bool:
+        bot_txt = scanner.ocr.normalize_vn(scanner.ocr.read_text(cur_img, roi=(720, 480, 1260, 700), upscale=1.5))
+        if any(k in bot_txt for k in ("dao 1", "dao 4", "bo qua hieu ung", "tang ban dau")):
+            return False
+
         row2 = scanner.ctx.bot_cfg.regions.get("events_coords", {}).get("row2", {})
         q_xy = tuple(row2.get("pocket_search_quests", [285, 560]))
         flips_roi: ROI = tuple(row2.get("pocket_search_flips_roi", [220, 505, 405, 545]))
-        gxs = [int(x) for x in row2.get("pocket_search_grid_xs", [430, 570, 710, 850])]
+        gxs = [int(x) for x in row2.get("pocket_search_grid_xs", [425, 535, 645, 755, 865])]
         gys = [int(y) for y in row2.get("pocket_search_grid_ys", [210, 325, 440, 555])]
         close_xy = tuple(row2.get("pocket_search_close", [1200, 100]))
 
@@ -62,7 +66,7 @@ class PocketSearchPlugin(EventPlugin):
                 if scanner.guard.has_paid_marker(scanner.cap(), (320, 160, 960, 600), check_ocr=True):
                     scanner.navigator.dismiss_popups(max_steps=2)
                     break
-                scanner.tap(cx, cy, label=f"Mở ô Kho báu ({cx},{cy})", delay=0.85)
+                scanner.tap(cx, cy, label=f"Mở ô Tìm Kiếm Pocket 4x5 ({cx},{cy})", delay=0.85)
                 after = scanner.cap()
                 if scanner.guard.post_click_spend_prompt(after, scanner.navigator.is_reward_overlay):
                     scanner.navigator.dismiss_popups(max_steps=2)
@@ -70,6 +74,7 @@ class PocketSearchPlugin(EventPlugin):
                 scanner.navigator.dismiss_popups(max_steps=2)
 
         scanner.tap(int(close_xy[0]), int(close_xy[1]), label="Đóng Tìm Kiếm Pocket", delay=0.65)
+        scanner.log.info("[Plugin:pocket_search] Hoàn tất Tìm Kiếm Pocket (flips=%d).", flips)
         return True
 
 

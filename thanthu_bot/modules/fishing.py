@@ -8,7 +8,7 @@ import cv2
 import numpy as np
 
 from core.base_task import BaseTask
-from core.vision import ROI, find_orange_buttons, find_red_dots, is_orange_btn
+from core.vision import ROI, find_orange_buttons, find_red_dots, is_orange_btn, is_screen_dimmed
 from core.watchdog import WatchdogMode
 
 
@@ -35,11 +35,13 @@ class FishingTask(BaseTask):
         vroi: ROI = tuple(sc.get("value_roi", [580, 325, 700, 395]))
         cx, cy = tuple(sc.get("close_x", [1031, 249]))
 
+        self.navigator.dismiss_popups(max_steps=2)
         self.tap(int(ix), int(iy), label=f"Mở Bộ tăng tốc (mục tiêu x{target_x})", delay=0.85, fast=True)
         for _ in range(5):
             txt = self.ocr.normalize_vn(self.ocr.read_text(self.cap(), roi=vroi, upscale=2.0))
             m = re.search(r"x\s*(\d)", txt)
             if not m:
+                self.log.warning("[Fishing] Không đọc được tốc độ Bộ tăng tốc (txt=%r).", txt)
                 break
             cur_x = int(m.group(1))
             if cur_x == target_x:
@@ -85,7 +87,9 @@ class FishingTask(BaseTask):
             return False
 
         cost_roi: ROI = (720, 515, 960, 650)
-        if self.guard.has_paid_marker(im_bag, cost_roi, check_ocr=True):
+        if self.guard.has_paid_marker(im_bag, cost_roi, check_ocr=False, check_blue_hsv=False) or self.guard.has_diamond_or_fxu_only(
+            self.ocr.read_text(im_bag, roi=cost_roi, upscale=1.7)
+        ):
             self.log.warning("[SAFETY][Fishing] Phát hiện dấu hiệu KC ở nút Mua mồi -> hủy!")
             self.tap(int(close_bag[0]), int(close_bag[1]), delay=0.7)
             return False
@@ -101,8 +105,17 @@ class FishingTask(BaseTask):
 
         self.tap(mua_btn.x, mua_btn.y, label="Mở Mua Mồi Vàng", delay=0.85)
         im_m = self.cap()
-        if self.guard.has_paid_marker(im_m, (350, 200, 950, 560), check_ocr=True):
-            self.log.warning("[SAFETY][Fishing] Modal mua mồi có KC -> đóng ngay!")
+        # Inspect strictly the cost + confirm button band (exclude the blue bait icon frame above y=395)
+        m_patch = im_m[405:505, 460:820]
+        mhsv = cv2.cvtColor(m_patch, cv2.COLOR_BGR2HSV)
+        m_blue = int(np.count_nonzero((mhsv[:, :, 0] >= 86) & (mhsv[:, :, 0] <= 132) & (mhsv[:, :, 1] >= 80) & (mhsv[:, :, 2] >= 115)))
+        m_txt = self.ocr.read_text(im_m, roi=(380, 390, 900, 535), upscale=1.6)
+        if (
+            m_blue >= 18
+            or self.guard.has_paid_marker(im_m, (460, 405, 700, 505), check_ocr=False, check_blue_hsv=False)
+            or self.guard.has_diamond_or_fxu_only(m_txt)
+        ):
+            self.log.warning("[SAFETY][Fishing] Modal mua mồi có KC (blue=%d) -> đóng ngay!", m_blue)
             self.navigator.dismiss_popups(max_steps=2)
             self.tap(int(close_bag[0]), int(close_bag[1]), delay=0.7)
             return False
@@ -129,9 +142,10 @@ class FishingTask(BaseTask):
     ) -> Tuple[bool, Optional[int], Optional[int], int]:
         """Detect active fishing catch bar and return `(active, fish_y, hook_y, yellow_progress_px)`."""
         cfg = fcfg or {}
-        cx1, cy1, cx2, cy2 = cfg.get("bar_red_cap_roi", [668, 120, 708, 155])
+        cx1, cy1, cx2, cy2 = cfg.get("bar_red_cap_roi", [650, 100, 712, 142])
         px1, py1, px2, py2 = cfg.get("bar_yellow_progress_roi", [720, 140, 736, 590])
-        sx1, sy1, sx2, sy2 = cfg.get("bar_track_strip_roi", [665, 155, 708, 575])
+        sx1, sy1, sx2, sy2 = cfg.get("bar_track_strip_roi", [662, 140, 701, 568])
+        ex1, ey1, ex2, ey2 = cfg.get("bar_box_edge_roi", [657, 140, 661, 568])
 
         cap_patch = img[cy1:cy2, cx1:cx2]
         if cap_patch.size == 0:
@@ -152,52 +166,76 @@ class FishingTask(BaseTask):
         if strip.size == 0:
             return True, None, None, y_cnt
         b, g, r = cv2.split(strip)
-        white = (b > 232) & (g > 238) & (r > 238)
-        f_rows = np.where(np.sum(white, axis=1) >= 7)[0]
+        white = (b > 230) & (g > 235) & (r > 235)
+        f_rows = np.where(np.sum(white, axis=1) >= 8)[0]
         fish_y = int(sy1 + np.median(f_rows)) if len(f_rows) else None
-        dark = np.sum(strip.astype(int), axis=2) < 380
-        ys_h = np.where(dark)[0]
-        hook_y = int(sy1 + np.median(ys_h)) if len(ys_h) >= 12 else None
+
+        # Primary live hook detector: left pill border of the 56px catch box (`x=657..661`)
+        hook_y: Optional[int] = None
+        edge_patch = img[ey1:ey2, ex1:ex2]
+        if edge_patch.size > 0:
+            eb, eg, er = cv2.split(edge_patch)
+            e_rows = np.where(np.sum((eb > 220) & (eg > 220) & (er > 200), axis=1) >= 2)[0]
+            if len(e_rows) >= 2:
+                hook_y = int(ey1 + (int(e_rows.min()) + int(e_rows.max())) // 2)
+
+        # Fallback dark-hook detector restricted to inner track columns (handles synthetic test frames)
+        if hook_y is None:
+            inner_x0 = max(0, 672 - sx1)
+            inner_strip = strip[:, inner_x0:] if inner_x0 < strip.shape[1] else strip
+            px_sum = np.sum(inner_strip.astype(int), axis=2)
+            dark = (px_sum >= 15) & (px_sum < 380)
+            ys_h = np.where(dark)[0]
+            hook_y = int(sy1 + np.median(ys_h)) if len(ys_h) >= 12 else None
         return True, fish_y, hook_y, y_cnt
 
     def _play_single_cast(self, cast_idx: int) -> str:
         fcfg = self._fcfg()
         cast_x, cast_y = tuple(fcfg.get("cast_hold_btn", [1160, 565]))
-        self.tap(int(cast_x), int(cast_y), label=f"Quăng cần câu #{cast_idx}", delay=0.25, fast=True)
+        self.tap(int(cast_x), int(cast_y), label=f"Quăng cần câu #{cast_idx}", delay=0.15, fast=True)
 
         active_seen = False
         touch_held = False
         prev_hook_y: Optional[int] = None
+        active_frames = 0
+        fish_seen = 0
+        hook_seen = 0
+        holds = 0
+        max_y_cnt = 0
+        last_ocr_ts = 0.0
         t0 = time.monotonic()
 
         try:
-            while time.monotonic() - t0 < 24.0:
+            while time.monotonic() - t0 < 45.0:
                 img = self.cap()
-                if self.guard.has_paid_marker(img, (300, 180, 980, 620), check_ocr=True):
-                    if touch_held:
-                        self.ctx.adb.touch_up()
-                        touch_held = False
-                    self.navigator.dismiss_popups(max_steps=2)
-                    return "paid"
-
-                active, fish_y, hook_y, _ = self.detect_fishing_bar(img, fcfg=fcfg)
+                active, fish_y, hook_y, y_cnt = self.detect_fishing_bar(img, fcfg=fcfg)
+                if y_cnt > max_y_cnt:
+                    max_y_cnt = y_cnt
                 if active:
                     active_seen = True
+                    active_frames += 1
+                    if fish_y is not None:
+                        fish_seen += 1
+                    if hook_y is not None:
+                        hook_seen += 1
                     if fish_y is not None and hook_y is not None:
                         v_hook = (hook_y - prev_hook_y) if prev_hook_y is not None else 0
                         prev_hook_y = hook_y
-                        pred_y = hook_y + 0.45 * v_hook
+                        pred_y = hook_y + 0.60 * v_hook
                         if pred_y > fish_y + 4:
                             if not touch_held:
                                 self.ctx.adb.touch_down(int(cast_x), int(cast_y))
                                 touch_held = True
-                        elif pred_y < fish_y - 8:
+                                holds += 1
+                        elif pred_y < fish_y - 4:
                             if touch_held:
                                 self.ctx.adb.touch_up()
                                 touch_held = False
                     elif not touch_held:
                         self.ctx.adb.touch_down(int(cast_x), int(cast_y))
                         touch_held = True
+                        holds += 1
+                    time.sleep(0.05)
                     continue
 
                 if touch_held:
@@ -207,7 +245,7 @@ class FishingTask(BaseTask):
                 if active_seen:
                     time.sleep(0.35)
                     img_res = self.cap()
-                    pop_txt = self.ocr.normalize_vn(self.ocr.read_text(img_res, roi=(240, 80, 1040, 620), upscale=1.6))
+                    pop_txt = self.ocr.normalize_vn(self.ocr.read_text(img_res, roi=(240, 80, 1040, 620), upscale=1.0))
                     if any(k in pop_txt for k in ("that bai", "tuot", "chay mat")):
                         return "failed"
                     if self.navigator.is_reward_overlay(img_res) or any(
@@ -218,17 +256,51 @@ class FishingTask(BaseTask):
                         return "caught"
                     return "failed"
 
-                mid_txt = self.ocr.normalize_vn(self.ocr.read_text(img, roi=(320, 270, 960, 410), upscale=1.5))
-                if "khong du" in mid_txt or "het moi" in mid_txt:
-                    return "no_bait"
-                if any(k in mid_txt for k in ("chuc mung", "cau duoc", "nhan duoc")):
-                    self.tap(640, 645, label="Nhận cá câu được", delay=0.7, fast=True)
-                    self.navigator.dismiss_popups(max_steps=2)
-                    return "caught"
-                time.sleep(0.14)
+                now = time.monotonic()
+                if (now - t0) >= 8.5:
+                    return "failed"
+
+                if is_screen_dimmed(img) or (now - last_ocr_ts) >= 1.2:
+                    last_ocr_ts = now
+                    # Check no-bait prompt BEFORE post_click_spend_prompt (because 'khong du' is a spend keyword)
+                    mid_txt = self.ocr.normalize_vn(self.ocr.read_text(img, roi=(300, 220, 980, 460), upscale=1.0))
+                    if ("het moi" in mid_txt or "khong du" in mid_txt) and not self.guard.has_diamond_or_fxu_only(mid_txt):
+                        self.navigator.dismiss_popups(max_steps=1)
+                        return "no_bait"
+
+                    # Check real spend confirmation ONLY when catch bar is NOT active (never trigger on blue ocean water!)
+                    if self.guard.post_click_spend_prompt(img, self.navigator.is_reward_overlay):
+                        self.navigator.dismiss_popups(max_steps=2)
+                        return "paid"
+
+                    if any(k in mid_txt for k in ("chuc mung", "cau duoc", "nhan duoc")):
+                        self.tap(640, 645, label="Nhận cá câu được", delay=0.7, fast=True)
+                        self.navigator.dismiss_popups(max_steps=2)
+                        return "caught"
+                time.sleep(0.10)
         finally:
             if touch_held:
                 self.ctx.adb.touch_up()
+            self.log.info(
+                "[Fishing] Lượt #%d telemetry: elapsed=%.1fs active=%d fish=%d hook=%d holds=%d max_y=%d",
+                cast_idx,
+                time.monotonic() - t0,
+                active_frames,
+                fish_seen,
+                hook_seen,
+                holds,
+                max_y_cnt,
+            )
+        if active_seen and max_y_cnt >= 3100:
+            time.sleep(0.8)
+            img_fin = self.cap()
+            fin_txt = self.ocr.normalize_vn(self.ocr.read_text(img_fin, roi=(240, 80, 1040, 620), upscale=1.0))
+            if self.navigator.is_reward_overlay(img_fin) or any(
+                k in fin_txt for k in ("chuc mung", "cau duoc", "nhan duoc", "ky luc", "cm", "kg", "nhap vung trong")
+            ):
+                self.tap(640, 645, label="Nhận cá câu được", delay=0.7, fast=True)
+                self.navigator.dismiss_popups(max_steps=2)
+                return "caught"
         return "failed"
 
     def execute(self) -> None:
@@ -237,12 +309,11 @@ class FishingTask(BaseTask):
             return
 
         fcfg = self._fcfg()
-        adv_xy = tuple(self.coords.get("adventure", [1100, 468]))
-        self.tap(*adv_xy, label="Mở Phiêu Lưu (Câu cá)", delay=1.3)
-        sw = fcfg.get("adventure_swipe", [1050, 400, 260, 400])
-        self.swipe(int(sw[0]), int(sw[1]), int(sw[2]), int(sw[3]), duration_ms=400, delay=0.8)
-        ex, ey = tuple(fcfg.get("entry", [690, 400]))
-        self.tap(int(ex), int(ey), label="Mở Câu cá", delay=1.4)
+        if not self.open_adventure_card(("cau ca",), "Mở Câu cá"):
+            sw = fcfg.get("adventure_swipe", [1050, 400, 260, 400])
+            self.swipe(int(sw[0]), int(sw[1]), int(sw[2]), int(sw[3]), duration_ms=400, delay=0.8)
+            ex, ey = tuple(fcfg.get("entry", [645, 400]))
+            self.tap(int(ex), int(ey), label="Mở Câu cá", delay=1.4)
 
         img_hub = self.cap()
         hub_roi: ROI = tuple(fcfg.get("hub_attempts_roi", [1010, 600, 1270, 645]))
@@ -267,7 +338,7 @@ class FishingTask(BaseTask):
 
         try:
             self._set_game_speed(1)
-            for cast_idx in range(1, 21):
+            for cast_idx in range(1, 35):
                 img = self.cap()
                 rem_line = self.ocr.read_text(img, roi=shore_roi, upscale=1.8)
                 rem_num = self.ocr.parse_compact_number(rem_line)
@@ -277,9 +348,10 @@ class FishingTask(BaseTask):
                     break
 
                 bait_num = self._read_bait_count(img)
+                self.log.info("[Fishing] Lượt #%d trạng thái: rem=%r(%s) bait=%s", cast_idx, rem_line, rem_num, bait_num)
                 if bait_num is not None and bait_num <= 0:
                     need = int(rem_num) if rem_num is not None else 10
-                    if bought_rounds >= 2 or not self._buy_gold_bait(need):
+                    if bought_rounds >= 3 or not self._buy_gold_bait(need):
                         self.log.info("[Fishing] Mồi vàng còn 0 và không mua thêm được -> dừng 0 KC.")
                         break
                     bought_rounds += 1
@@ -290,7 +362,7 @@ class FishingTask(BaseTask):
                     break
                 if status == "no_bait":
                     need = int(rem_num) if rem_num is not None else 10
-                    if bought_rounds >= 2 or not self._buy_gold_bait(need):
+                    if bought_rounds >= 3 or not self._buy_gold_bait(need):
                         break
                     bought_rounds += 1
                 time.sleep(0.5)

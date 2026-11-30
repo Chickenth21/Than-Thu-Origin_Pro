@@ -189,6 +189,16 @@ class Navigator:
                 self._tap(640, 665, delay=0.65, fast=True)
                 continue
 
+            btn_mid_home = self.ocr.normalize_vn(self.ocr.read_text(img, roi=(550, 520, 730, 580), upscale=1.8))
+            if "giao dien" in btn_mid_home or "tro ve" in btn_mid_home:
+                self._tap(640, 502, delay=1.1, fast=True)
+                continue
+
+            btn_home_txt = self.ocr.normalize_vn(self.ocr.read_text(img, roi=(160, 610, 405, 690), upscale=1.8))
+            if "giao dien" in btn_home_txt or "tro ve" in btn_home_txt:
+                self._tap(278, 648, delay=1.1, fast=True)
+                continue
+
             handled = False
             for name, thresh, roi in (
                 ("btn_bo_qua", 0.85, (0, 280, 220, 480)),

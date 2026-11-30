@@ -93,8 +93,22 @@ class DailyBasicTask(BaseTask):
             if "co the nhan" not in txt:
                 break
             self.tap(hx, hy, label="Quà Online (Hoopa)", delay=1.1)
+            # Handle optional Quà tặng của Hoopa 2-box free pick modal (Wind #25)
+            pop = self.cap()
+            pop_hdr = self.ocr.normalize_vn(self.ocr.read_text(pop, roi=(320, 90, 960, 210), upscale=1.6))
+            if ("hoopa" in pop_hdr or "qua tang" in pop_hdr) and not self.guard.has_paid_marker(pop, (260, 200, 1020, 560), check_ocr=True):
+                self.tap(480, 390, label="Chọn hộp quà Hoopa #1", delay=0.6)
+                self.tap(790, 390, label="Chọn hộp quà Hoopa #2", delay=0.6)
             self.navigator.dismiss_popups(max_steps=2)
             self.navigator.go_home()
+
+    def _claim_growth_guide(self) -> None:
+        """Check Hướng dẫn tăng trưởng banner below Phiêu Lưu for free milestone Gold/KC (Celsius #109)."""
+        if find_red_dots(self.cap(), roi=(1020, 505, 1235, 575)):
+            self.tap(1120, 540, label="Mở Hướng dẫn tăng trưởng", delay=1.1)
+            if not self.navigator.is_home(self.cap()):
+                self.claim_safe_buttons(roi=(240, 180, 1200, 680), max_clicks=4, use_whitelist=True)
+                self.navigator.go_home()
 
     def _claim_poke_feast(self) -> None:
         lob = self.cap()
@@ -185,10 +199,34 @@ class DailyBasicTask(BaseTask):
         self.navigator.dismiss_popups(max_steps=2)
         self.navigator.go_home()
 
+        # 3) Huy chương (3rd button on Nhiệm vụ drawer per Celsius #108)
+        self.tap(*self.coords.get("quests", [942, 665]), label="Mở menu Nhiệm vụ (Huy chương)", delay=1.0)
+        if find_red_dots(self.cap(), roi=(995, 515, 1090, 610)):
+            self.tap(1042, 565, label="Mở bảng Huy chương", delay=1.2)
+            if not self.navigator.is_home(self.cap()):
+                self.claim_safe_buttons(roi=(240, 180, 1200, 680), max_clicks=5, use_whitelist=True)
+        self.navigator.go_home()
+
+    def __init__(self, ctx) -> None:
+        super().__init__(ctx)
+        self._only_final_quests = False
+
+    def claim_final_quests_only(self) -> bool:
+        """Re-sweep Nhiệm vụ / Thành tựu / Huy chương at the end of full pipeline to collect 100/100 Năng động chests."""
+        self._only_final_quests = True
+        try:
+            return self.run()
+        finally:
+            self._only_final_quests = False
+
     def execute(self) -> None:
+        if self._only_final_quests:
+            self._claim_quests_and_achievements()
+            return
         self._tap_hidden_lobby_spawns()
         self._claim_mail_friends_pokedex()
         self._claim_checkin()
         self._claim_online_gifts()
         self._claim_poke_feast()
+        self._claim_growth_guide()
         self._claim_quests_and_achievements()

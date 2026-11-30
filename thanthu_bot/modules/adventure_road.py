@@ -4,7 +4,7 @@ import time
 from typing import Any, Dict
 
 from core.base_task import BaseTask
-from core.vision import ROI, find_orange_buttons, find_template
+from core.vision import ROI, find_orange_buttons, find_template, is_screen_dimmed
 from core.watchdog import WatchdogMode
 
 
@@ -36,6 +36,12 @@ class AdventureRoadTask(BaseTask):
                     if mb is not None:
                         self.tap(mb.x, mb.y, label="Bỏ qua trận Con đường", delay=1.2, fast=True)
                         break
+                end_list_mid = self.ocr.normalize_vn(self.ocr.read_text(img, roi=(370, 520, 535, 580), upscale=1.8))
+                if "danh sach" in end_list_mid:
+                    res = self.ocr.normalize_vn(self.ocr.read_text(img, roi=(280, 60, 1000, 480), upscale=1.5))
+                    won = "that bai" not in res and "choi lai" not in res
+                    self.tap(452, 502, label="Về Danh sách ải Con đường", delay=1.0, fast=True)
+                    return won
                 if tmpl_tv is not None:
                     mt = find_template(img, tmpl_tv, 0.75, roi=(420, 520, 860, 700))
                     if mt is not None:
@@ -53,6 +59,14 @@ class AdventureRoadTask(BaseTask):
                 res = self.ocr.normalize_vn(self.ocr.read_text(eimg, roi=(280, 60, 1000, 480), upscale=1.5))
                 if "that bai" in res or "choi lai" in res:
                     won_final = False
+                end_list_mid = self.ocr.normalize_vn(self.ocr.read_text(eimg, roi=(370, 520, 535, 580), upscale=1.8))
+                if "danh sach" in end_list_mid:
+                    self.tap(452, 502, label="Về Danh sách ải Con đường", delay=1.0, fast=True)
+                    return won_final
+                end_list_bot = self.ocr.normalize_vn(self.ocr.read_text(eimg, roi=(610, 610, 860, 690), upscale=1.8))
+                if "danh sach" in end_list_bot:
+                    self.tap(730, 648, label="Về Danh sách ải Con đường", delay=1.0, fast=True)
+                    return won_final
                 if tmpl_tv is not None:
                     mt = find_template(eimg, tmpl_tv, 0.75, roi=(420, 520, 860, 700))
                     if mt is not None:
@@ -72,16 +86,9 @@ class AdventureRoadTask(BaseTask):
             return
 
         rcfg = self._road_cfg()
-        adv_xy = tuple(self.coords.get("adventure", [1100, 468]))
-        self.tap(*adv_xy, label="Mở Phiêu Lưu (Con đường mạo hiểm)", delay=1.3)
-        if not self.header_matches(("phieu luu", "adventure")):
-            self.navigator.go_home()
-            self.tap(*adv_xy, label="Mở lại Phiêu Lưu", delay=1.3)
-            if not self.header_matches(("phieu luu", "adventure")):
-                return
-
-        entry_xy = tuple(rcfg.get("entry", [590, 400]))
-        self.tap(entry_xy[0], entry_xy[1], label="Mở Con đường mạo hiểm", delay=1.3)
+        if not self.open_adventure_card(("con duong", "mao hiem"), "Mở Con đường mạo hiểm"):
+            entry_xy = tuple(rcfg.get("entry", [510, 400]))
+            self.tap(entry_xy[0], entry_xy[1], label="Mở Con đường mạo hiểm", delay=1.3)
         if not self.header_matches(("con duong", "mao hiem", "hiem", "unlimite")):
             self.log.warning("[AdventureRoad] Không vào đúng màn Con đường mạo hiểm -> thoát an toàn.")
             self.navigator.go_home()
@@ -116,37 +123,53 @@ class AdventureRoadTask(BaseTask):
                         break
                 if chosen_btn is not None:
                     break
-                self.tap(close_x[0], close_x[1], delay=0.4, fast=True)
-                if not find_orange_buttons(self.cap(), roi=sweep_roi, min_area=500):
+                self.tap(close_x[0], close_x[1], delay=0.45, fast=True)
+                if is_screen_dimmed(self.cap()):
                     self.tap(close_outer[0], close_outer[1], delay=0.45, fast=True)
 
             if chosen_btn is None:
                 self.log.info("[AdventureRoad] Không còn màn nào khiêu chiến được (fight=%d).", fight_no)
                 break
+            self.log.info("[AdventureRoad] Fight #%d trên Màn %d tại (%d,%d).", fight_no + 1, start_idx + 1, chosen_btn.x, chosen_btn.y)
 
             self.tap(chosen_btn.x, chosen_btn.y, label="Thách đấu Con đường mạo hiểm", delay=1.35)
             im_f = self.cap()
-            if not self.guard.has_paid_marker(im_f, start_roi, check_ocr=True):
+            if self.header_matches(("doi hinh", "formation")) or not self.guard.has_paid_marker(im_f, start_roi, check_ocr=True):
+                started_f = False
                 for fb in find_orange_buttons(im_f, roi=start_roi, min_area=600):
                     ft = self.ocr.normalize_vn(self.ocr.read_text(im_f, roi=fb.bbox, upscale=1.7))
                     if any(k in ft for k in ("chien", "bat dau", "xuat", "thu thach")) and not self.guard.is_paid_button(im_f, fb.bbox):
                         self.tap(fb.x, fb.y, label="Bắt đầu trận Con đường", delay=1.3)
+                        started_f = True
                         break
+                if not started_f and self.header_matches(("doi hinh", "formation")) and not self.guard.has_paid_marker(im_f, (1080, 622, 1235, 678), check_ocr=True):
+                    self.tap(1156, 650, label="Bắt đầu trận Con đường (fallback)", delay=1.3)
 
             won = self._run_road_battle(max_wait_rounds=18)
             if not won:
                 self.log.info("[AdventureRoad] Gặp Thất bại -> dừng đánh tiến, chuyển sang Đặt lại 1/1 / Quét tất cả.")
                 break
+            time.sleep(1.0)
+            self.navigator.dismiss_popups(max_steps=2)
 
-        # Phase B: Sweep cleared stages, then claim free 1/1 daily Reset -> Quét tất cả
+        # Phase B: Ensure any Đội hình or stage modal left open from Phase A is dismissed cleanly
+        if self.header_matches(("doi hinh", "formation")):
+            self.tap(back_xy[0], back_xy[1], label="Thoát Đội hình Con đường", delay=0.9)
+        for cx_try in ((close_x[0], close_x[1]), (close_outer[0], close_outer[1]), (1038, 125), (1118, 125), (640, 110)):
+            im_chk_dim = self.cap()
+            sweep_txt = self.ocr.normalize_vn(self.ocr.read_text(im_chk_dim, roi=(1085, 625, 1265, 695), upscale=1.8))
+            if not is_screen_dimmed(im_chk_dim) and ("quet" in sweep_txt or "ouet" in sweep_txt):
+                break
+            self.tap(cx_try[0], cx_try[1], delay=0.55, fast=True)
+
         swept_road = False
         tmpl_confirm = self.templates.get("btn_modal_confirm_check")
         for _ in range(2):
             im_r = self.cap()
             did_sweep = False
             for b in find_orange_buttons(im_r, roi=sweep_roi, min_area=700):
-                bt = self.ocr.normalize_vn(self.ocr.read_text(im_r, roi=b.bbox, upscale=1.8))
-                if "quet" in bt and not self.guard.is_paid_button(im_r, b.bbox):
+                bt = self.ocr.normalize_vn(self.ocr.read_text(im_r, roi=b.bbox, upscale=2.0))
+                if ("quet" in bt or "ouet" in bt) and not self.guard.is_paid_button(im_r, b.bbox):
                     self.tap(b.x, b.y, label="Quét tất cả Con đường mạo hiểm", delay=1.4)
                     self.navigator.dismiss_popups(max_steps=3)
                     swept_road = True
@@ -154,8 +177,10 @@ class AdventureRoadTask(BaseTask):
                     break
 
             im_chk_r = self.cap()
-            rst_txt = self.ocr.normalize_vn(self.ocr.read_text(im_chk_r, roi=reset_roi, upscale=1.8))
-            has_free_reset = ("1/1" in rst_txt or "mien phi" in rst_txt) and ("tieu hao" not in rst_txt and "kc" not in rst_txt)
+            rst_txt = self.ocr.normalize_vn(self.ocr.read_text(im_chk_r, roi=reset_roi, upscale=2.2))
+            rst_cur, rst_max = self.ocr.parse_fraction(rst_txt)
+            self.log.info("[AdventureRoad] Phase B: did_sweep=%s rst_txt=%r parsed=(%s,%s)", did_sweep, rst_txt, rst_cur, rst_max)
+            has_free_reset = ("1/1" in rst_txt or "mien phi" in rst_txt or rst_cur == 1) and ("tieu hao" not in rst_txt and "kc" not in rst_txt)
             if has_free_reset and not self.guard.has_paid_marker(im_chk_r, reset_roi, check_ocr=True):
                 self.tap(reset_btn[0], reset_btn[1], label="Đặt lại Con đường mạo hiểm (1/1 miễn phí)", delay=1.0)
                 im_chk = self.cap()
@@ -171,7 +196,7 @@ class AdventureRoadTask(BaseTask):
                     self.navigator.dismiss_popups(max_steps=2)
                     continue
                 self.navigator.dismiss_popups(max_steps=2)
-            elif "0/1" in rst_txt and not did_sweep:
+            elif ("0/1" in rst_txt or rst_cur == 0) and not did_sweep:
                 swept_road = True
 
             if not did_sweep:

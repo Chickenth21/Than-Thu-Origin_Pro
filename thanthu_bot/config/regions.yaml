@@ -14,7 +14,7 @@ rois:
   row1_icon_y: 98
   row2_strip: [180, 212, 1265, 275]
   row2_icon_y: 185
-  row2_red_dot_roi: [180, 140, 1265, 220]
+  row2_red_dot_roi: [180, 145, 1265, 190]
 
   lobby_tham_hiem_roi: [760, 220, 1040, 580]
   lobby_right_banners_roi: [1000, 385, 1240, 565]
@@ -70,6 +70,7 @@ modal_close_fallbacks:
   - [808, 190]
 
 guild_coords:
+  practice_hall: [380, 345]
   training_center: [145, 450]
   wish_room: [705, 385]
   donate_hall: [925, 360]
@@ -77,6 +78,27 @@ guild_coords:
   lixi_icon: [1205, 650]
   boss_torii: [648, 300]
   boss_reward_chest: [1215, 645]
+
+town_coords:
+  collect_all: [855, 640]
+  wish_fountain: [710, 340]
+  wish_dot_roi: [690, 260, 810, 360]
+  bank: [880, 395]
+  bank_dot_roi: [865, 295, 965, 395]
+  secret_explore: [810, 150]
+  island: [200, 260]
+  action: [890, 560]
+  equip: [1102, 635]
+  lobby_town_party_roi: [15, 555, 265, 650]
+
+training_coords:
+  passport: [731, 575]
+  explorer: [642, 475]
+  talent: [820, 575]
+  totem: [909, 575]
+  mega_assist: [820, 475]
+  badge: [732, 475]
+  titles: [642, 575]
 
 road_stages:
   - [126, 260]
@@ -108,16 +130,17 @@ adventure_road_coords:
 
 elemental_trial_coords:
   entry: [1205, 400]
-  entry_fallback: [1150, 400]
-  room_header_roi: [120, 10, 600, 75]
+  entry_fallback: [442, 380]
+  room_header_roi: [620, 95, 860, 150]
+  timer_roi: [835, 95, 1110, 148]
   attempts_roi: [540, 140, 1120, 230]
-  invite_guild: [725, 455]
-  invite_group: [725, 515]
-  start_battle: [725, 650]
-  start_battle_roi: [560, 600, 920, 700]
-  records_btn: [80, 345]
-  records_red_dot_roi: [45, 305, 115, 385]
-  note: "Khong bam Tu bo [875, 650]; thoat giu phong bang back_btn [66, 42] theo chuan v3.2"
+  invite_guild: [940, 425]
+  invite_group: [940, 505]
+  start_battle: [929, 634]
+  start_battle_roi: [560, 595, 1045, 685]
+  records_btn: [68, 235]
+  records_red_dot_roi: [35, 195, 105, 275]
+  note: "Khong bam Tu bo (~1107, 625); thoat giu phong bang back_btn [66, 42] theo chuan v3.2"
 
 aether_coords:
   adventure_swipe: [1050, 400, 260, 400]
@@ -219,10 +242,24 @@ events_coords:
     login_7day_close: [1170, 155]
     pocket_search_quests: [285, 560]
     pocket_search_flips_roi: [220, 505, 405, 545]
-    pocket_search_grid_xs: [430, 570, 710, 850]
+    pocket_search_grid_xs: [425, 535, 645, 755, 865]
     pocket_search_grid_ys: [210, 325, 440, 555]
     pocket_search_close: [1200, 100]
     draw_1000_close: [1243, 185]
+  lucky_flip:
+    grid_xs: [430, 570, 710, 850]
+    grid_ys: [210, 325, 440, 555]
+    free_count_roi: [210, 485, 415, 560]
+    quests_roi: [910, 175, 1235, 665]
+    close: [1200, 100]
+  mining_treasure:
+    quests_btn: [95, 615]
+    quick_claim_roi: [880, 595, 1130, 675]
+    skip_anim_checkbox: [975, 540]
+    dig_1x_btn: [965, 625]
+    dig_4x_btn: [1135, 625]
+    dice_count_roi: [980, 10, 1140, 58]
+    floor_preview_btn: [185, 615]
 
 fishing_coords:
   adventure_swipe: [1050, 400, 260, 400]
@@ -236,8 +273,9 @@ fishing_coords:
   bait_plus_10: [800, 382]
   bait_confirm_buy: [639, 474]
   bait_close_bag: [1115, 118]
-  bar_red_cap_roi: [668, 120, 708, 155]
+  bar_red_cap_roi: [650, 100, 712, 142]
   bar_yellow_progress_roi: [720, 140, 736, 590]
-  bar_track_strip_roi: [665, 155, 708, 575]
+  bar_track_strip_roi: [662, 140, 701, 568]
+  bar_box_edge_roi: [657, 140, 661, 568]
   level_btn: [65, 645]
   dex_btn: [165, 645]

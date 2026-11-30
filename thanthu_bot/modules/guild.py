@@ -184,4 +184,38 @@ class GuildTask(BaseTask):
             self.claim_safe_buttons(roi=(350, 180, 1200, 680), max_clicks=6)
             self.navigator.dismiss_popups(max_steps=2)
 
+        self._upgrade_guild_practice(gcoords)
+        self.log.info("[Guild] Hoàn tất Huấn luyện, Điều ước, Đóng góp, Lì xì, Boss Guild & Thực tiễn.")
         self.navigator.go_home()
+
+    def _upgrade_guild_practice(self, gcoords: dict) -> None:
+        """Spend excess Guild Coins on Guild Thực tiễn prioritizing PVP ATK/DEF & Crit (Celsius #108, 0 KC)."""
+        self.navigator.go_home()
+        self.tap(*self.coords.get("guild", [36, 495]), label="Mở Guild (Thực tiễn)", delay=1.5)
+        self.swipe(220, 400, 1100, 400, duration_ms=350, delay=0.8)
+        px, py = gcoords.get("practice_hall", [380, 345])
+        self.tap(int(px), int(py), label="Mở Guild Thực tiễn", delay=1.1)
+        hdr = self.ocr.normalize_vn(self.ocr.read_text(self.cap(), roi=(135, 61, 800, 121), upscale=1.6))
+        if "thuc tien" not in hdr and "practice" not in hdr:
+            return
+
+        priorities = ("tang s.thuong pvp", "giam s.thuong pvp", "tri lieu", "bao kich", "nguon song")
+        for _ in range(3):
+            img_p = self.cap()
+            clicked = False
+            for kw in priorities:
+                for b in find_orange_buttons(img_p, roi=(220, 160, 1140, 670), min_area=500):
+                    if self.guard.is_paid_button(img_p, b.bbox):
+                        continue
+                    around = self.ocr.normalize_vn(
+                        self.ocr.read_text(img_p, roi=(max(0, b.x - 160), max(0, b.y - 90), min(1280, b.x + 160), min(720, b.y + 45)), upscale=1.5)
+                    )
+                    if kw in around or "nang cap" in around:
+                        self.tap(b.x, b.y, label=f"Nâng Guild Thực tiễn ({kw})", delay=0.75)
+                        clicked = True
+                        break
+                if clicked:
+                    break
+            if not clicked:
+                break
+        self._close_modal_until_guild_map((1113, 90), "thuc tien")

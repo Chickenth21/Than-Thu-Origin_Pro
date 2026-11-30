@@ -58,11 +58,19 @@ plugins:
   carnival:
     enabled: true
     module: "modules.events_plugins.carnival"
-    keywords: ["carnival", "le hoi"]
+    keywords: ["carnival", "le hoi", "mo server"]
   mystery_explore:
     enabled: true
     module: "modules.events_plugins.mystery_explore"
     keywords: ["tham hiem", "ky thu"]
+  mining_treasure:
+    enabled: true
+    module: "modules.events_plugins.mining_treasure"
+    keywords: ["dao mo", "tang ngam", "tim kho bau tang ngam", "kho bau tang ngam"]
+  lucky_flip:
+    enabled: true
+    module: "modules.events_plugins.lucky_flip"
+    keywords: ["lat may man", "lat the"]
   pocket_search:
     enabled: true
     module: "modules.events_plugins.pocket_search"

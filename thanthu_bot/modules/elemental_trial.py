@@ -144,20 +144,154 @@ class ElementalTrialTask(BaseTask):
             self.ctx.watchdog.set_mode(WatchdogMode.ACTIVE)
 
     def _enter_elemental_hub(self) -> bool:
-        adv_xy = tuple(self.coords.get("adventure", [1100, 468]))
-        self.tap(*adv_xy, label="Mở Phiêu Lưu (Nguyên tố)", delay=1.3)
-        if not self.header_matches(("phieu luu", "adventure")):
-            self.navigator.go_home()
-            self.tap(*adv_xy, delay=1.3)
-            if not self.header_matches(("phieu luu", "adventure")):
-                return False
-        ecfg = self._et_cfg()
-        ex, ey = tuple(ecfg.get("entry", [1205, 400]))
-        self.tap(ex, ey, label="Mở Khiêu chiến Nguyên tố", delay=1.3)
+        if not self.open_adventure_card(("nguyen to", "khieu chien"), "Mở Khiêu chiến Nguyên tố"):
+            ecfg = self._et_cfg()
+            ex, ey = tuple(ecfg.get("entry", [1205, 400]))
+            self.tap(ex, ey, label="Mở Khiêu chiến Nguyên tố", delay=1.3)
         if not self.header_matches(("nguyen to", "clone")):
+            ecfg = self._et_cfg()
             fx, fy = tuple(ecfg.get("entry_fallback", [1150, 400]))
             self.tap(fx, fy, label="Thử mở lại Nguyên tố", delay=1.2)
-        return self.header_matches(("nguyen to", "clone"))
+        h_roi = tuple(self.rois.get("screen_header_roi", (70, 10, 520, 75)))
+        hub_hdr = self.ocr.normalize_vn(self.ocr.read_text(self.cap(), roi=h_roi, upscale=1.6))
+        ok = any(k in hub_hdr for k in ("nguyen to", "clone"))
+        self.log.info("[ElementalTrial] Hub header=%r -> ok=%s", hub_hdr, ok)
+        return ok
+
+    def _is_in_room(self, img: np.ndarray, room_hdr_roi: ROI) -> Tuple[bool, str]:
+        # Scan focused small ROIs (<450px wide after upscale) so RapidOCR det_limit_side_len=640 never downscales them
+        room_hdr = self.ocr.normalize_vn(self.ocr.read_text(img, roi=room_hdr_roi, upscale=2.0))
+        if "phong" in room_hdr or "to doi" in room_hdr:
+            return True, room_hdr
+        goal_txt = self.ocr.normalize_vn(self.ocr.read_text(img, roi=(140, 415, 365, 465), upscale=2.0))
+        if "muc tieu" in goal_txt or "pocket" in goal_txt:
+            return True, room_hdr or goal_txt
+        start_txt = self.ocr.normalize_vn(self.ocr.read_text(img, roi=(825, 595, 1030, 675), upscale=2.0))
+        if "bat dau" in start_txt or "thu thach" in start_txt:
+            return True, room_hdr or start_txt
+        self.log.info("[ElementalTrial] _is_in_room=False (hdr=%r goal=%r start=%r)", room_hdr, goal_txt, start_txt)
+        return False, room_hdr
+
+    def _find_invite_buttons_dynamic(self, img: np.ndarray, fallback_guild: Tuple[int, int], fallback_group: Tuple[int, int]) -> Tuple[Tuple[int, int], Tuple[int, int]]:
+        g_hit = self.ocr.scan_strip_chunks(img, (620, 390, 1220, 465), 425, ("loi moi guild", "guild"), chunk_w=240, step=110)
+        n_hit = self.ocr.scan_strip_chunks(img, (620, 470, 1220, 545), 505, ("loi moi nhom", "moi nhom", "nhom"), chunk_w=240, step=110)
+        g_xy = (g_hit[0], 425) if g_hit is not None else fallback_guild
+        n_xy = (n_hit[0], 505) if n_hit is not None else fallback_group
+        return g_xy, n_xy
+
+    def _run_active_room(
+        self,
+        img_room: np.ndarray,
+        ecfg: Dict[str, Any],
+        best_elem: str,
+        best_tier: str,
+    ) -> str:
+        """
+        Handle an open Elemental Trial room: invite Guild+Group, try Battle if ready,
+        never click `Từ bỏ`, persist `elemental_room` & exit via Back [66, 42] if waiting.
+        Returns one of: 'done_today', 'kept_room', 'won_continue', 'lost', 'left_room'.
+        """
+        room_hdr_roi: ROI = tuple(ecfg.get("room_header_roi", [620, 95, 860, 150]))
+        timer_roi: ROI = tuple(ecfg.get("timer_roi", [835, 95, 1110, 148]))
+        attempts_roi: ROI = tuple(ecfg.get("attempts_roi", [540, 140, 1120, 230]))
+        invite_guild = tuple(ecfg.get("invite_guild", [940, 425]))
+        invite_group = tuple(ecfg.get("invite_group", [940, 505]))
+        start_roi: ROI = tuple(ecfg.get("start_battle_roi", [560, 595, 1045, 685]))
+        start_fallback = tuple(ecfg.get("start_battle", [929, 634]))
+        back_xy = tuple(self.coords.get("back_btn", [66, 42]))
+
+        in_room, room_hdr = self._is_in_room(img_room, room_hdr_roi)
+        if not in_room:
+            return "left_room"
+
+        if best_elem == "Khác" and room_hdr:
+            for _, kw, vn_name in _ELEM_RANK:
+                if kw in room_hdr:
+                    best_elem = vn_name
+                    break
+
+        rem_nt = self.ocr.read_text(img_room, roi=attempts_roi, upscale=1.6)
+        cur_nt, _ = self.ocr.parse_fraction(rem_nt)
+        timer_txt = self.ocr.read_text(img_room, roi=timer_roi, upscale=1.8)
+        self.log.info("[ElementalTrial] Room state: elem=%s hdr=%r rem=%r(%s) timer=%r", best_elem, room_hdr, rem_nt, cur_nt, timer_txt)
+        if cur_nt == 0 or "het luot" in self.ocr.normalize_vn(rem_nt):
+            self.log.info("[ElementalTrial] Đã hết lượt hôm nay (%s).", rem_nt)
+            self.state.clear_elemental_room()
+            self.state.mark_done_today(self.name)
+            self.tap(back_xy[0], back_xy[1], label="Thoát phòng Nguyên tố (hết lượt)", delay=0.8)
+            return "done_today"
+
+        rem_attempts = int(cur_nt) if cur_nt is not None else 1
+        ttl_sec = parse_reset_timer_seconds(timer_txt)
+        if ttl_sec is None or ttl_sec < 120:
+            ttl_sec = 3600
+        expires_iso = (dt.datetime.now() + dt.timedelta(seconds=ttl_sec)).isoformat(timespec="seconds")
+
+        g_xy, n_xy = self._find_invite_buttons_dynamic(img_room, (int(invite_guild[0]), int(invite_guild[1])), (int(invite_group[0]), int(invite_group[1])))
+        self.tap(g_xy[0], g_xy[1], label=f"Lời mời Guild Nguyên tố ({g_xy[0]},{g_xy[1]})", delay=0.6)
+        self.tap(n_xy[0], n_xy[1], label=f"Lời mời nhóm Nguyên tố ({n_xy[0]},{n_xy[1]})", delay=1.8)
+
+        im_start = self.cap()
+        start_b = None
+        for b in find_orange_buttons(im_start, roi=start_roi, min_area=600):
+            if b.x >= 1055 or self.guard.is_paid_button(im_start, b.bbox):
+                continue
+            bt = self.ocr.normalize_vn(self.ocr.read_text(im_start, roi=b.bbox, upscale=1.8))
+            if ("bat dau" in bt or "thu thach" in bt) and "tu bo" not in bt:
+                start_b = b
+                break
+
+        if start_b is not None:
+            self.tap(start_b.x, start_b.y, label="Bắt đầu thử thách Nguyên tố", delay=1.6)
+        elif not self.guard.has_paid_marker(im_start, start_roi, check_ocr=True):
+            self.tap(int(start_fallback[0]), int(start_fallback[1]), label="Thử Bắt đầu Nguyên tố", delay=1.6)
+
+        after_try = self.cap()
+        still_room, after_hdr = self._is_in_room(after_try, room_hdr_roi)
+        if still_room:
+            # Never click Từ bỏ; persist recheck schedule and exit via Back [66, 42]
+            self.state.update_elemental_room(
+                element_name=best_elem,
+                boss_tier=best_tier,
+                expires_at_iso=expires_iso,
+                remaining_attempts=rem_attempts,
+            )
+            self.log.info(
+                "[ElementalTrial] Phòng %s (Bậc %s) chưa đủ người -> giữ phòng & thoát Back (kiểm tra lại sau %ds tối đa tới %s).",
+                best_elem,
+                best_tier,
+                ttl_sec,
+                expires_iso,
+            )
+            self.tap(back_xy[0], back_xy[1], label="Thoát tạm giữ phòng Nguyên tố", delay=0.9)
+            return "kept_room"
+
+        if any(k in after_hdr for k in ("nguyen to", "clone")) or self.header_matches(("nguyen to", "clone")):
+            self.log.info("[ElementalTrial] Chưa vào được trận (hdr=%r) -> dừng an toàn.", after_hdr)
+            return "left_room"
+
+        won = self._run_elemental_battle(max_wait_rounds=20)
+        self.navigator.dismiss_popups(max_steps=3)
+        if not won:
+            self.state.update_elemental_room(
+                element_name=best_elem,
+                boss_tier=best_tier,
+                expires_at_iso=expires_iso,
+                remaining_attempts=rem_attempts,
+            )
+            self.log.info("[ElementalTrial] Đánh thất bại -> giữ lịch kiểm tra lại và thoát làm việc khác.")
+            self.tap(back_xy[0], back_xy[1], label="Thoát Nguyên tố sau thất bại", delay=0.9)
+            return "lost"
+
+        rem_post = self.ocr.read_text(self.cap(), roi=attempts_roi, upscale=1.6)
+        cur_post, _ = self.ocr.parse_fraction(rem_post)
+        if cur_post == 0 or "het luot" in self.ocr.normalize_vn(rem_post):
+            self.state.clear_elemental_room()
+            self.state.mark_done_today(self.name)
+            return "done_today"
+        if cur_post is not None:
+            self.state.update_elemental_room(best_elem, best_tier, expires_iso, int(cur_post))
+        return "won_continue"
 
     def _select_best_node(self, img_nt: np.ndarray, saved_room: Optional[dict]) -> Tuple[Tuple[int, int], str, str]:
         raw_nodes = self.ctx.bot_cfg.regions.get(
@@ -181,6 +315,7 @@ class ElementalTrialTask(BaseTask):
             sc, tier, ename = score_element_node(lbl, tier_txt, has_gold_s_badge=gold_s)
             if saved_elem_norm and saved_elem_norm in lbl:
                 sc += 200
+            self.log.info("[ElementalTrial] Node (%d,%d) lbl=%r tier=%s(%r gold=%s) score=%d", ex, ey, lbl, tier, tier_txt[:25], gold_s, sc)
             candidates.append((sc, (ex, ey), tier, ename))
         candidates.sort(key=lambda item: item[0], reverse=True)
         _, best_xy, best_tier, best_name = candidates[0]
@@ -204,25 +339,33 @@ class ElementalTrialTask(BaseTask):
             return
 
         ecfg = self._et_cfg()
-        room_hdr_roi: ROI = tuple(ecfg.get("room_header_roi", [120, 10, 600, 75]))
-        attempts_roi: ROI = tuple(ecfg.get("attempts_roi", [540, 140, 1120, 230]))
-        invite_guild = tuple(ecfg.get("invite_guild", [725, 455]))
-        invite_group = tuple(ecfg.get("invite_group", [725, 515]))
-        start_roi: ROI = tuple(ecfg.get("start_battle_roi", [560, 600, 920, 700]))
-        start_fallback = tuple(ecfg.get("start_battle", [725, 650]))
-        back_xy = tuple(self.coords.get("back_btn", [66, 42]))
+        room_hdr_roi: ROI = tuple(ecfg.get("room_header_roi", [620, 95, 860, 150]))
 
         for _attempt in range(3):
             img_nt = self.cap()
             if not self.header_matches(("nguyen to", "clone")):
                 break
 
+            # If already inside an active open room, NEVER tap 4-node Hub coords!
+            in_existing, _ = self._is_in_room(img_nt, room_hdr_roi)
+            if in_existing:
+                saved = self.state.data.get("elemental_room") or {}
+                res = self._run_active_room(
+                    img_nt,
+                    ecfg,
+                    best_elem=str(saved.get("element", "Khác")),
+                    best_tier=str(saved.get("boss_tier", "S")),
+                )
+                if res in ("done_today", "kept_room", "lost", "left_room"):
+                    break
+                continue
+
             saved_room = self.state.data.get("elemental_room")
             best_xy, best_tier, best_elem = self._select_best_node(img_nt, saved_room)
             self.tap(best_xy[0], best_xy[1], label=f"Chọn Nguyên tố {best_elem} (Bậc {best_tier})", delay=1.0)
 
             img_pop = self.cap()
-            if self.guard.has_paid_marker(img_pop, (200, 360, 520, 460), check_ocr=True):
+            if self.guard.post_click_spend_prompt(img_pop, self.navigator.is_reward_overlay):
                 self.log.warning("[ElementalTrial] Phát hiện yêu cầu phí ở popup -> dừng an toàn.")
                 break
 
@@ -239,87 +382,12 @@ class ElementalTrialTask(BaseTask):
                     create_btn = (b.x, b.y, f"Tạo phòng Nguyên tố ({best_elem} {best_tier})")
 
             picked_btn = join_btn or create_btn or (400, 410, f"Mở phòng Nguyên tố ({best_elem} {best_tier})")
+            self.log.info("[ElementalTrial] Popup buttons: join=%s create=%s -> chọn %s", bool(join_btn), bool(create_btn), picked_btn[2])
             self.tap(picked_btn[0], picked_btn[1], label=picked_btn[2], delay=1.3)
 
-            img_room = self.cap()
-            room_hdr = self.ocr.normalize_vn(self.ocr.read_text(img_room, roi=room_hdr_roi, upscale=1.6))
-            rem_nt = self.ocr.read_text(img_room, roi=attempts_roi, upscale=1.6)
-            cur_nt, _ = self.ocr.parse_fraction(rem_nt)
-            if cur_nt == 0 or "het luot" in self.ocr.normalize_vn(rem_nt):
-                self.log.info("[ElementalTrial] Đã hết lượt hôm nay (%s).", rem_nt)
-                self.state.clear_elemental_room()
-                self.state.mark_done_today(self.name)
-                self.tap(back_xy[0], back_xy[1], label="Thoát phòng Nguyên tố (hết lượt)", delay=0.8)
+            res = self._run_active_room(self.cap(), ecfg, best_elem=best_elem, best_tier=best_tier)
+            if res in ("done_today", "kept_room", "lost", "left_room"):
                 break
-
-            rem_attempts = int(cur_nt) if cur_nt is not None else 1
-            timer_txt = self.ocr.read_text(img_room, roi=(120, 85, 1160, 210), upscale=1.6)
-            ttl_sec = parse_reset_timer_seconds(timer_txt)
-            if ttl_sec is None or ttl_sec < 120:
-                ttl_sec = 3600
-            expires_iso = (dt.datetime.now() + dt.timedelta(seconds=ttl_sec)).isoformat(timespec="seconds")
-
-            if "phong" in room_hdr:
-                self.tap(invite_guild[0], invite_guild[1], label="Lời mời Guild Nguyên tố", delay=0.6)
-                self.tap(invite_group[0], invite_group[1], label="Lời mời nhóm Nguyên tố", delay=2.0)
-
-                im_start = self.cap()
-                start_b = None
-                for b in find_orange_buttons(im_start, roi=start_roi, min_area=600):
-                    if self.guard.is_paid_button(im_start, b.bbox):
-                        continue
-                    bt = self.ocr.normalize_vn(self.ocr.read_text(im_start, roi=b.bbox, upscale=1.8))
-                    if "bat dau" in bt or "thu thach" in bt:
-                        start_b = b
-                        break
-
-                if start_b is not None:
-                    self.tap(start_b.x, start_b.y, label="Bắt đầu thử thách Nguyên tố", delay=1.6)
-                elif not self.guard.has_paid_marker(im_start, start_roi, check_ocr=True):
-                    self.tap(start_fallback[0], start_fallback[1], label="Thử Bắt đầu Nguyên tố", delay=1.6)
-
-            after_try = self.cap()
-            still_room = "phong" in self.ocr.normalize_vn(self.ocr.read_text(after_try, roi=room_hdr_roi, upscale=1.6))
-            if still_room:
-                # Never click Từ bỏ [875, 650]; persist recheck schedule and exit via Back [66, 42]
-                self.state.update_elemental_room(
-                    element_name=best_elem,
-                    boss_tier=best_tier,
-                    expires_at_iso=expires_iso,
-                    remaining_attempts=rem_attempts,
-                )
-                self.log.info(
-                    "[ElementalTrial] Phòng %s (Bậc %s) chưa đủ người -> giữ phòng & thoát Back (kiểm tra lại sau %ds tối đa tới %s).",
-                    best_elem,
-                    best_tier,
-                    ttl_sec,
-                    expires_iso,
-                )
-                self.tap(back_xy[0], back_xy[1], label="Thoát tạm giữ phòng Nguyên tố", delay=0.9)
-                break
-
-            won = self._run_elemental_battle(max_wait_rounds=20)
-            self.navigator.dismiss_popups(max_steps=3)
-            if not won:
-                self.state.update_elemental_room(
-                    element_name=best_elem,
-                    boss_tier=best_tier,
-                    expires_at_iso=expires_iso,
-                    remaining_attempts=rem_attempts,
-                )
-                self.log.info("[ElementalTrial] Đánh thất bại -> giữ lịch kiểm tra lại và thoát làm việc khác.")
-                self.tap(back_xy[0], back_xy[1], label="Thoát Nguyên tố sau thất bại", delay=0.9)
-                break
-
-            # Won battle: if dropped back to room list, refresh remaining attempts
-            rem_post = self.ocr.read_text(self.cap(), roi=attempts_roi, upscale=1.6)
-            cur_post, _ = self.ocr.parse_fraction(rem_post)
-            if cur_post == 0 or "het luot" in self.ocr.normalize_vn(rem_post):
-                self.state.clear_elemental_room()
-                self.state.mark_done_today(self.name)
-                break
-            if cur_post is not None:
-                self.state.update_elemental_room(best_elem, best_tier, expires_iso, int(cur_post))
 
         self._claim_records(ecfg)
         self.navigator.go_home()

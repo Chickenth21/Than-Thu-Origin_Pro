@@ -23,6 +23,8 @@ class TouchCapabilities:
     protocol: str = "B"  # "B" (ABS_MT_SLOT + TRACKING_ID) or "A" (SYN_MT_REPORT)
     has_btn_touch: bool = True
     slot_max: int = 15
+    has_pressure: bool = False
+    has_tool_finger: bool = False
 
 
 class AdbClient:
@@ -56,6 +58,7 @@ class AdbClient:
         self._touch_caps: Optional[TouchCapabilities] = None
         self._touch_proc: Optional[subprocess.Popen] = None
         self._holding: bool = False
+        self._tracking_id: int = 0
         atexit.register(self.close_touch_shell)
 
     def run_cmd(self, args: list[str], timeout: float = 15.0) -> subprocess.CompletedProcess:
@@ -124,16 +127,20 @@ class AdbClient:
                     protocol="B" if (has_slot or has_tracking) else "A",
                     has_btn_touch=("BTN_TOUCH" in blk),
                     slot_max=int(m_slot.group(1)) if m_slot else 15,
+                    has_pressure=("ABS_MT_PRESSURE" in blk),
+                    has_tool_finger=("BTN_TOOL_FINGER" in blk),
                 )
                 self._touch_caps = caps
                 logger.info(
-                    "[%s] Touch probe: %s max=(%d,%d) protocol=%s btn_touch=%s",
+                    "[%s] Touch probe: %s max=(%d,%d) protocol=%s btn_touch=%s pressure=%s finger=%s",
                     self.device_id,
                     caps.device_path,
                     caps.max_x,
                     caps.max_y,
                     caps.protocol,
                     caps.has_btn_touch,
+                    caps.has_pressure,
+                    caps.has_tool_finger,
                 )
                 return caps
         except Exception as exc:
@@ -175,16 +182,21 @@ class AdbClient:
         dev = caps.device_path
         lines = []
         if caps.protocol == "B":
+            self._tracking_id = (self._tracking_id % 65000) + 1
             lines.extend(
                 [
                     f"sendevent {dev} 3 47 0",
-                    f"sendevent {dev} 3 57 1",
+                    f"sendevent {dev} 3 57 {self._tracking_id}",
                     f"sendevent {dev} 3 53 {rx}",
                     f"sendevent {dev} 3 54 {ry}",
                 ]
             )
+            if caps.has_pressure:
+                lines.append(f"sendevent {dev} 3 58 1")
             if caps.has_btn_touch:
                 lines.append(f"sendevent {dev} 1 330 1")
+            if caps.has_tool_finger:
+                lines.append(f"sendevent {dev} 1 325 1")
             lines.append(f"sendevent {dev} 0 0 0")
         else:
             lines.extend(
@@ -215,7 +227,12 @@ class AdbClient:
             dev = caps.device_path
             lines = []
             if caps.protocol == "B":
+                lines.append(f"sendevent {dev} 3 47 0")
+                if caps.has_pressure:
+                    lines.append(f"sendevent {dev} 3 58 0")
                 lines.append(f"sendevent {dev} 3 57 -1")
+                if caps.has_tool_finger:
+                    lines.append(f"sendevent {dev} 1 325 0")
                 if caps.has_btn_touch:
                     lines.append(f"sendevent {dev} 1 330 0")
                 lines.append(f"sendevent {dev} 0 0 0")
@@ -296,8 +313,8 @@ class AdbClient:
         time.sleep(1.0)
         self.launch_game(wait_seconds=wait_seconds)
 
-    def reboot_emulator(self, wait_seconds: float = 35.0) -> bool:
-        """Fallback hard recovery using `ldconsole.exe reboot --index <ld_index>`."""
+    def reboot_emulator(self, wait_seconds: float = 45.0) -> bool:
+        """Full VM process restart (`quit` -> wait stop -> `launch` -> wait boot) to reclaim LDPlayer host RAM."""
         self.close_touch_shell()
         if not self.ldconsole_path or self.ld_index is None:
             logger.error("[%s] Chưa cấu hình ldconsole_path/ld_index để reboot.", self.device_id)
@@ -306,8 +323,39 @@ class AdbClient:
         if not ldc.exists():
             logger.error("[%s] Không tìm thấy ldconsole.exe tại %s", self.device_id, ldc)
             return False
-        logger.error("[%s] Đang gọi ldconsole reboot --index %d...", self.device_id, self.ld_index)
-        subprocess.run([str(ldc), "reboot", "--index", str(self.ld_index)], capture_output=True, timeout=20.0)
+
+        idx = str(self.ld_index)
+        logger.error("[%s] Đang dừng hẳn LDPlayer --index %s (`quit` -> `launch`) để giải phóng RAM...", self.device_id, idx)
+        subprocess.run([str(ldc), "quit", "--index", idx], capture_output=True, timeout=20.0)
+        stopped = False
+        for _ in range(15):
+            time.sleep(1.0)
+            st = subprocess.run([str(ldc), "isrunning", "--index", idx], capture_output=True, text=True, timeout=10.0)
+            if "stop" in (st.stdout or "").strip().lower():
+                stopped = True
+                break
+        if not stopped:
+            time.sleep(5.0)
+
+        try:
+            chk = self.run_cmd(["shell", "echo", "ok"], timeout=4.0)
+            if chk.returncode == 0:
+                logger.warning("[%s] VM vẫn còn sống sau ldconsole quit -> gọi adb reboot để reset Android/SurfaceFlinger.", self.device_id)
+                self.run_cmd(["reboot"], timeout=10.0)
+            else:
+                subprocess.run([str(ldc), "launch", "--index", idx], capture_output=True, timeout=20.0)
+        except Exception:
+            subprocess.run([str(ldc), "launch", "--index", idx], capture_output=True, timeout=20.0)
         if wait_seconds > 0:
-            time.sleep(wait_seconds)
+            time.sleep(8.0)
+            deadline = time.monotonic() + float(wait_seconds)
+            while time.monotonic() < deadline:
+                try:
+                    res = self.run_text(["shell", "getprop", "sys.boot_completed"], timeout=6.0)
+                    if res.returncode == 0 and res.stdout.strip() == "1":
+                        break
+                except Exception:
+                    pass
+                time.sleep(2.0)
+            time.sleep(3.0)
         return True

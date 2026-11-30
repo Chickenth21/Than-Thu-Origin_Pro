@@ -27,9 +27,10 @@ class LuckyBoxPlugin(EventPlugin):
             qx, qy = tuple(lb.get("quests_btn", [85, 625]))
             qcx, qcy = tuple(lb.get("quests_close", [955, 128]))
             scanner.tap(qx, qy, label="Bất ngờ ập đến -> Nhiệm vụ", delay=1.0)
-            scanner.claim_safe_buttons(roi=(760, 180, 1020, 690), max_clicks=8, use_whitelist=True)
+            # Guard tightly inside quest modal x<940 (avoid right-side Psyduck pack NPC and paid Nạp rows)
+            scanner.claim_safe_buttons(roi=(740, 180, 935, 670), max_clicks=8, use_whitelist=True, extra_blacklist=("750", "di toi", "nap"))
             scanner.swipe(760, 560, 760, 260, duration_ms=300, delay=0.5)
-            scanner.claim_safe_buttons(roi=(760, 180, 1020, 690), max_clicks=6, use_whitelist=True)
+            scanner.claim_safe_buttons(roi=(740, 180, 935, 670), max_clicks=6, use_whitelist=True, extra_blacklist=("750", "di toi", "nap"))
             scanner.tap(qcx, qcy, delay=0.7)
             scanner.navigator.dismiss_popups(max_steps=2)
 
@@ -63,6 +64,7 @@ class LuckyBoxPlugin(EventPlugin):
             rcx, rcy = tuple(lb.get("round_chest", [165, 625]))
             scanner.tap(rcx, rcy, label="Kiểm tra Thưởng vòng Bất ngờ", delay=0.9)
             scanner.claim_safe_buttons(roi=(350, 180, 1060, 670), max_clicks=4, use_whitelist=True)
+            scanner.log.info("[Plugin:lucky_box] Hoàn tất Bất ngờ ập đến (scissors=%d).", scissors)
             return True
 
         # Variant B: Nhận Điều Bất Ngờ (Net hunting)
@@ -105,6 +107,7 @@ class LuckyBoxPlugin(EventPlugin):
         if is_orange_btn(im_acc, cax, cay) and not scanner.guard.has_paid_marker(im_acc, (820, 560, 1060, 650), check_ocr=True):
             scanner.tap(cax, cay, label="Nhận tất cả tích lũy Vợt", delay=0.9)
             scanner.navigator.dismiss_popups(max_steps=2)
+        scanner.log.info("[Plugin:lucky_box] Hoàn tất Nhận Điều Bất Ngờ / Vợt.")
         return True
 
 

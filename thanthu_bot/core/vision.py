@@ -312,3 +312,50 @@ def is_stone_enough_in_source(
     green_cnt = int(cv2.countNonZero(green_mask))
     red_cnt = int(cv2.countNonZero(cv2.bitwise_or(red_mask1, red_mask2)))
     return green_cnt >= 25 and green_cnt > red_cnt * 2
+
+
+def evaluate_nurture_result(img: np.ndarray, roi: ROI = (680, 210, 1130, 565)) -> bool:
+    """
+    Evaluate Bồi dưỡng stat delta table: return True when net green (+) gains
+    outweigh/match red (-) losses.
+    """
+    sub, _, _ = _apply_roi(img, roi)
+    if sub.size == 0:
+        return False
+    hsv = cv2.cvtColor(sub, cv2.COLOR_BGR2HSV)
+    green_mask = cv2.inRange(hsv, np.array([38, 110, 100]), np.array([85, 255, 255]))
+    red1 = cv2.inRange(hsv, np.array([0, 130, 110]), np.array([10, 255, 255]))
+    red2 = cv2.inRange(hsv, np.array([168, 130, 110]), np.array([180, 255, 255]))
+    green_cnt = int(cv2.countNonZero(green_mask))
+    red_cnt = int(cv2.countNonZero(cv2.bitwise_or(red1, red2)))
+    return green_cnt >= 20 and green_cnt >= red_cnt
+
+
+def classify_lucky_flip_tile(
+    img: np.ndarray,
+    cx: int,
+    cy: int,
+    half_w: int = 44,
+    half_h: int = 44,
+) -> str:
+    """
+    Classify a Lucky Flip (Lật May Mắn) 4x4 tile by brightness & gold glow:
+    - 'prize_hit': bright glowing reward border/icon (`bright_gold_px >= 90`)
+    - 'empty': darkened empty flipped slot (`mean_v < 75`)
+    - 'unflipped': covered uniform mystery card back
+    """
+    sub, _, _ = _apply_roi(img, (cx - half_w, cy - half_h, cx + half_w, cy + half_h))
+    if sub.size == 0:
+        return "unflipped"
+    hsv = cv2.cvtColor(sub, cv2.COLOR_BGR2HSV)
+    mean_v = float(np.mean(hsv[:, :, 2]))
+    bright_gold_px = int(
+        np.count_nonzero(
+            (hsv[:, :, 0] >= 15) & (hsv[:, :, 0] <= 36) & (hsv[:, :, 1] >= 120) & (hsv[:, :, 2] >= 185)
+        )
+    )
+    if bright_gold_px >= 90:
+        return "prize_hit"
+    if mean_v < 75.0:
+        return "empty"
+    return "unflipped"

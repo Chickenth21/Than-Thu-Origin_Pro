@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import gc
 import logging
 import queue
 import re
@@ -89,8 +90,11 @@ class RapidOcrPool:
             sub = img
         if sub.size == 0:
             return sub
-        if upscale and abs(upscale - 1.0) > 0.05:
-            sub = cv2.resize(sub, None, fx=upscale, fy=upscale, interpolation=cv2.INTER_CUBIC)
+        if upscale and upscale > 1.05:
+            max_dim = max(sub.shape[0], sub.shape[1])
+            eff_scale = min(float(upscale), 960.0 / float(max(1, max_dim)))
+            if eff_scale > 1.05:
+                sub = cv2.resize(sub, None, fx=eff_scale, fy=eff_scale, interpolation=cv2.INTER_CUBIC)
         return sub
 
     def read_lines(self, img: np.ndarray, roi: Optional[ROI] = None, upscale: float = 2.0) -> List[str]:
@@ -103,8 +107,9 @@ class RapidOcrPool:
             if not res:
                 return []
             return [str(item[1]).strip() for item in res if len(item) >= 2 and item[1]]
-        except Exception as exc:
+        except (Exception, MemoryError) as exc:
             logger.warning("RapidOCR lỗi trên crop: %s", exc)
+            gc.collect()
             return []
 
     def read_text(self, img: np.ndarray, roi: Optional[ROI] = None, upscale: float = 2.0) -> str:
@@ -237,13 +242,13 @@ class RapidOcrPool:
         seen_buckets: set[int] = set()
         results: List[Tuple[int, int, str]] = []
         for dx, _ in dots:
-            ix = max(red_dot_roi[0], dx - 38)
+            ix = max(red_dot_roi[0], dx - 30)
             bucket = ix // 50
             if bucket in seen_buckets:
                 continue
             seen_buckets.add(bucket)
             lbl = self.normalize_vn(
-                self.read_text(img, roi=(max(0, dx - 90), ly1, min(1280, dx + 35), ly2), upscale=2.0)
+                self.read_text(img, roi=(max(0, ix - 46), ly1, min(1280, ix + 46), ly2), upscale=2.0)
             )
             results.append((ix, icon_y, lbl))
         return results

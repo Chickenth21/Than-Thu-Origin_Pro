@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import re
+from typing import Optional
+
 from core.base_task import BaseTask
 from core.vision import find_orange_buttons, find_red_dots, find_template, is_orange_btn
 
@@ -7,12 +10,22 @@ from core.vision import find_orange_buttons, find_red_dots, find_template, is_or
 class AdventureDailyTask(BaseTask):
     """
     Stage 1 Daily PvE Resources (strictly 0 KC):
-    - 5 Phụ bản hàng ngày (Quét / Đánh)
-    - Điều phái (Nhận + TỰ ĐỘNG điều phái toàn bộ)
-    - Ải Tinh Anh 3/3 (Thử thách tinh anh + Rương sao)
+    - Auto-skips legacy Daily Dungeons at Trainer Lv.90+ to preserve attempts for Extreme Dungeons (Celsius #148).
+    - Otherwise sweeps 5 Phụ bản hàng ngày, Điều phái, and Ải Tinh Anh 3/3.
     """
 
     name = "adventure_daily"
+
+    @staticmethod
+    def parse_player_level(text: str) -> Optional[int]:
+        """Parse numeric trainer level (1..200) from OCR text such as 'Lv.62' or 'Lv 90'."""
+        if not text:
+            return None
+        m = re.search(r"(?:lv\.?\s*)?(\d{1,3})", text.lower())
+        if not m:
+            return None
+        val = int(m.group(1))
+        return val if 1 <= val <= 200 else None
 
     def _sweep_single_dungeon(self, label: str) -> None:
         for _ in range(5):
@@ -56,14 +69,17 @@ class AdventureDailyTask(BaseTask):
                 break
 
     def _run_daily_dungeons(self) -> None:
-        self.tap(*self.coords.get("adventure", [1100, 468]), label="Mở Phiêu Lưu", delay=1.3)
-        if not self.header_matches(("phieu luu", "adventure")):
-            self.navigator.go_home()
-            self.tap(*self.coords.get("adventure", [1100, 468]), delay=1.3)
-            if not self.header_matches(("phieu luu", "adventure")):
-                return
+        lv_txt = self.ocr.read_text(self.cap(), roi=(70, 8, 185, 56), upscale=2.0)
+        player_lv = self.parse_player_level(lv_txt)
+        if player_lv is not None and player_lv >= 90:
+            self.log.warning(
+                "[Adventure] HLV đạt Lv.%d >= 90 -> bỏ qua Phụ bản Hằng ngày cũ để giữ lượt Phụ bản Cực Hạn (Celsius #148).",
+                player_lv,
+            )
+            return
 
-        self.tap(210, 400, label="Mở Phụ bản hàng ngày", delay=1.3)
+        if not self.open_adventure_card(("phu ban", "hang ngay"), "Mở Phụ bản hàng ngày"):
+            self.tap(210, 400, label="Mở Phụ bản hàng ngày", delay=1.3)
         if self.header_matches(("phu ban",)):
             for idx, px in enumerate((160, 465, 770, 1070), start=1):
                 self.tap(px, 400, label=f"Mở Phụ bản #{idx}", delay=1.1)
@@ -82,10 +98,8 @@ class AdventureDailyTask(BaseTask):
                 self.tap(66, 42, label="Về Phiêu Lưu", delay=1.0)
 
     def _run_dispatch(self) -> None:
-        if not self.header_matches(("phieu luu", "adventure")):
-            self.navigator.go_home()
-            self.tap(*self.coords.get("adventure", [1100, 468]), delay=1.3)
-        self.tap(975, 400, label="Mở Điều phái", delay=1.3)
+        if not self.open_adventure_card(("dieu phai",), "Mở Điều phái"):
+            self.tap(810, 400, label="Mở Điều phái", delay=1.3)
         if not self.header_matches(("dieu phai",)):
             return
 
@@ -111,6 +125,7 @@ class AdventureDailyTask(BaseTask):
         for sw_round in range(2):
             avail_txt = self.ocr.read_text(self.cap(), roi=(680, 645, 920, 705), upscale=1.8)
             cur_av, _ = self.ocr.parse_fraction(avail_txt)
+            self.log.info("[Dispatch] Vòng %d avail=%r(%s)", sw_round + 1, avail_txt, cur_av)
             if cur_av == 0:
                 break
             for card_x in (205, 515, 825, 205, 515):
@@ -153,7 +168,7 @@ class AdventureDailyTask(BaseTask):
         tmpl_swx = self.templates.get("btn_sweep_xac_nhan")
 
         swept = 0
-        for sx, sy in ((690, 165), (300, 415), (920, 390), (500, 500)):
+        for sx, sy in ((690, 185), (990, 390), (665, 455), (395, 305), (300, 515), (500, 500)):
             if swept >= 3:
                 break
             self.tap(sx, sy, label=f"Mở ải Khó ({sx},{sy})", delay=1.1)
@@ -166,9 +181,9 @@ class AdventureDailyTask(BaseTask):
                         sweep_xy = (m.x, m.y)
                         break
             if sweep_xy is None:
-                for b in find_orange_buttons(img_st, roi=(620, 420, 1220, 690), min_area=700):
+                for b in find_orange_buttons(img_st, roi=(620, 420, 1220, 690), min_area=550):
                     btxt = self.ocr.normalize_vn(self.ocr.read_text(img_st, roi=b.bbox, upscale=1.8))
-                    if "quet" in btxt and not self.guard.is_paid_button(img_st, b.bbox):
+                    if ("quet" in btxt or "ouet" in btxt) and not self.guard.is_paid_button(img_st, b.bbox):
                         sweep_xy = (b.x, b.y)
                         break
             if sweep_xy is None:
@@ -178,13 +193,16 @@ class AdventureDailyTask(BaseTask):
             for _ in range(3 - swept):
                 img_now = self.cap()
                 st_before = self.ocr.read_top_resources(img_now, rois=self.rois).get("stamina_cur")
-                if is_orange_btn(img_now, 640, 476):
-                    self.tap(904, 190, delay=0.7)
+                if is_orange_btn(img_now, 640, 476) or self.guard.post_click_spend_prompt(img_now, self.navigator.is_reward_overlay):
+                    self.tap(510, 495, delay=0.5, fast=True)
+                    self.tap(904, 190, delay=0.6)
                     break
                 self.tap(sweep_xy[0], sweep_xy[1], label=f"Quét Ải Tinh Anh ({swept + 1}/3)", delay=1.45)
                 rimg = self.cap()
-                if is_orange_btn(rimg, 640, 476):
-                    self.tap(904, 190, delay=0.7)
+                if is_orange_btn(rimg, 640, 476) or self.guard.post_click_spend_prompt(rimg, self.navigator.is_reward_overlay):
+                    self.log.info("[Elite3x] Ải (%d,%d) hết lượt / hiện popup KC -> chuyển ải khác (0 KC).", sx, sy)
+                    self.tap(510, 495, delay=0.5, fast=True)
+                    self.tap(904, 190, delay=0.6)
                     break
                 mxn = find_template(rimg, tmpl_swx, 0.75, roi=(280, 520, 620, 685)) if tmpl_swx is not None else None
                 res_txt = self.ocr.normalize_vn(self.ocr.read_text(rimg, roi=(280, 80, 960, 220), upscale=1.5))
@@ -205,6 +223,7 @@ class AdventureDailyTask(BaseTask):
                     break
             self.tap(1038, 125, delay=0.6)
 
+        self.log.info("[Elite3x] Hoàn tất quét Ải Tinh Anh: %d/3 lượt.", swept)
         if swept >= 3:
             self.state.mark_done_today("elite_daily_3x")
         self.navigator.go_home()

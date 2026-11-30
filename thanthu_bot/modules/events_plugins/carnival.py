@@ -8,10 +8,10 @@ from .base_plugin import EventPlugin
 
 
 class CarnivalPlugin(EventPlugin):
-    """Tier 3 plugin for 5-Day Carnival ('Lễ hội Carnival', 0 KC / 0 FXu)."""
+    """Tier 3 plugin for 5-Day Carnival & Mở Server Carnival (0 KC / 0 FXu)."""
 
     name = "carnival"
-    keywords: Tuple[str, ...] = ("carnival", "le hoi")
+    keywords: Tuple[str, ...] = ("carnival", "le hoi", "mo server")
 
     def execute(self, scanner: Any, cur_img: np.ndarray) -> bool:
         row2 = scanner.ctx.bot_cfg.regions.get("events_coords", {}).get("row2", {})
@@ -33,6 +33,7 @@ class CarnivalPlugin(EventPlugin):
         scanner.tap(int(box_xy[0]), int(box_xy[1]), label="Nhận Hộp quà lễ hội Carnival", delay=0.85)
         scanner.navigator.dismiss_popups(max_steps=2)
         scanner.tap(int(close_xy[0]), int(close_xy[1]), label="Đóng Lễ hội Carnival", delay=0.65)
+        scanner.log.info("[Plugin:carnival] Hoàn tất %d ngày Carnival (0 KC).", len(day_xs))
         return True
 
 

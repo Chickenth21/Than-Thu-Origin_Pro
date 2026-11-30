@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import gc
 import logging
+import time
 from dataclasses import dataclass
 from typing import Any, Dict, Optional
 
@@ -101,36 +102,69 @@ class BaseTask:
         hdr = self.ocr.normalize_vn(self.ocr.read_text(self.cap(), roi=h_roi, upscale=1.6))
         return any(k in hdr for k in keywords)
 
-    def wait_and_skip_battle(self, max_wait_rounds: int = 18) -> None:
+    def open_adventure_card(self, keywords: tuple[str, ...], label: str) -> bool:
+        """Open Phiêu Lưu and dynamically locate the target card via OCR across carousel pages."""
+        adv_xy = tuple(self.coords.get("adventure", [1100, 468]))
+        self.tap(*adv_xy, label=f"Mở Phiêu Lưu ({label})", delay=1.3)
+        if not self.ctx.dry_run and not self.header_matches(("phieu luu", "adventure")):
+            self.navigator.go_home()
+            self.tap(*adv_xy, label="Mở lại Phiêu Lưu", delay=1.3)
+            if not self.header_matches(("phieu luu", "adventure")):
+                return False
+
+        for page in range(4):
+            img = self.cap()
+            hit = self.ocr.scan_strip_chunks(img, (40, 425, 1240, 555), 380, keywords, chunk_w=260, step=100)
+            if hit is not None:
+                cx = max(140, min(1140, hit[0]))
+                self.log.info("[%s] Tìm thấy thẻ '%s' tại x=%d (trang %d).", self.name, hit[2], cx, page + 1)
+                self.tap(cx, 380, label=label, delay=1.4)
+                return True
+            if self.ctx.dry_run:
+                return False
+            if page < 3:
+                # Verified 510px slow drag (950ms): aligns Khiêu chiến Nguyên tố (~412) & Thiên đường Aether (~803) without inertia overshoot
+                self.swipe(900, 400, 390, 400, duration_ms=950, delay=1.1)
+        return False
+
+    def wait_and_skip_battle(self, max_wait_rounds: int = 30) -> None:
         """
         Monitor an active battle under Watchdog IN_BATTLE (300s timeout),
         skip animations via `btn_bo_qua`, collect 3-card victory picks, and close overlays.
         """
         if self.ctx.dry_run:
             return
-        import time as _t
-
         tmpl_bq = self.templates.get("btn_bo_qua")
         tmpl_tv = self.templates.get("btn_tro_ve")
         self.ctx.watchdog.set_mode(WatchdogMode.IN_BATTLE)
         try:
+            skip_taps = 0
             for _ in range(max_wait_rounds):
                 img = self.cap()
-                if tmpl_bq is not None:
-                    mb = find_template(img, tmpl_bq, 0.85, roi=(0, 280, 220, 480))
-                    if mb is not None:
-                        self.tap(mb.x, mb.y, label="Bỏ qua trận", delay=1.2, fast=True)
+                mb = find_template(img, tmpl_bq, 0.80, roi=(0, 280, 220, 480)) if tmpl_bq is not None else None
+                if mb is not None:
+                    self.tap(mb.x, mb.y, label="Bỏ qua trận", delay=1.1, fast=True)
+                    skip_taps += 1
+                    after_skip = self.cap()
+                    mb_again = find_template(after_skip, tmpl_bq, 0.80, roi=(0, 280, 220, 480)) if tmpl_bq is not None else None
+                    if mb_again is None or skip_taps >= 3:
                         break
+                    continue
                 if tmpl_tv is not None:
                     mt = find_template(img, tmpl_tv, 0.75, roi=(420, 520, 860, 700))
                     if mt is not None:
                         self.tap(mt.x, mt.y, label="Trở về kết quả trận", delay=0.9, fast=True)
                         return
-                _t.sleep(0.8)
+                time.sleep(0.8)
 
             saw_overlay = False
-            for _ in range(5):
+            for _ in range(8):
                 eimg = self.cap()
+                if tmpl_bq is not None:
+                    mb = find_template(eimg, tmpl_bq, 0.80, roi=(0, 280, 220, 480))
+                    if mb is not None:
+                        self.tap(mb.x, mb.y, label="Bỏ qua trận", delay=1.1, fast=True)
+                        continue
                 if tmpl_tv is not None:
                     mt = find_template(eimg, tmpl_tv, 0.75, roi=(420, 520, 860, 700))
                     if mt is not None:
@@ -141,6 +175,22 @@ class BaseTask:
                 if self.navigator.is_pick_reward_cards(eimg):
                     self.tap(640, 420, label="Chọn thẻ Phần thưởng Chiến đấu", delay=1.0, fast=True)
                     continue
+                end_list_mid = self.ocr.normalize_vn(self.ocr.read_text(eimg, roi=(370, 520, 535, 580), upscale=1.8))
+                if "danh sach" in end_list_mid:
+                    self.tap(452, 502, label="Về Danh sách ải sau trận", delay=1.0, fast=True)
+                    return
+                end_home_mid = self.ocr.normalize_vn(self.ocr.read_text(eimg, roi=(550, 520, 730, 580), upscale=1.8))
+                if "giao dien" in end_home_mid:
+                    self.tap(640, 502, label="Về giao diện chính sau trận", delay=1.0, fast=True)
+                    return
+                end_list_txt = self.ocr.normalize_vn(self.ocr.read_text(eimg, roi=(610, 610, 860, 690), upscale=1.8))
+                if "danh sach" in end_list_txt:
+                    self.tap(730, 648, label="Về Danh sách ải sau trận", delay=1.0, fast=True)
+                    return
+                end_home_txt = self.ocr.normalize_vn(self.ocr.read_text(eimg, roi=(160, 610, 405, 690), upscale=1.8))
+                if "giao dien" in end_home_txt:
+                    self.tap(278, 648, label="Về giao diện chính sau trận", delay=1.0, fast=True)
+                    return
                 if self.navigator.is_reward_overlay(eimg):
                     saw_overlay = True
                     self.tap(640, 685, label="Đóng màn thưởng trận", delay=0.65, fast=True)
@@ -155,9 +205,24 @@ class BaseTask:
         return self.ctx.guard.module_allowed_limit(self.name)
 
     def cap(self) -> np.ndarray:
-        frame = self.ctx.capture.grab()
-        self.ctx.watchdog.beat(frame)
-        return frame
+        for attempt in range(2):
+            try:
+                frame = self.ctx.capture.grab()
+                if not self.ctx.dry_run:
+                    self.ctx.watchdog.report_capture_ok()
+                    self.ctx.watchdog.observe(frame)
+                return frame
+            except (TimeoutError, RuntimeError, OSError) as exc:
+                if self.ctx.dry_run:
+                    raise
+                action = self.ctx.watchdog.report_capture_failure(str(exc))
+                if action == "rebooted_emulator":
+                    self.ctx.capture._prefer_socket = None
+                    self.ctx.capture._prefer_raw = None
+                    continue
+                if attempt >= 1:
+                    raise
+        return self.ctx.capture.grab()
 
     def tap(self, x: int, y: int, label: str = "", delay: Optional[float] = None, fast: Optional[bool] = None) -> None:
         if self.ctx.dry_run:
@@ -165,7 +230,6 @@ class BaseTask:
             return
         tx, ty = self.ctx.humanizer.jitter_point(x, y, fast_mode=fast)
         self.ctx.adb.tap(tx, ty)
-        self.ctx.watchdog.beat()
         self.ctx.humanizer.sleep(base_delay=delay, fast_mode=fast)
 
     def swipe(self, x1: int, y1: int, x2: int, y2: int, duration_ms: int = 350, delay: float = 0.7) -> None:
@@ -173,7 +237,6 @@ class BaseTask:
             self.log.info("[DRY-RUN][%s] Swipe (%d,%d)->(%d,%d)", self.name, x1, y1, x2, y2)
             return
         self.ctx.adb.swipe(x1, y1, x2, y2, duration_ms=duration_ms)
-        self.ctx.watchdog.beat()
         self.ctx.humanizer.sleep(base_delay=delay)
 
     def claim_safe_buttons(
@@ -244,13 +307,19 @@ class BaseTask:
         self.ctx.watchdog.set_mode(WatchdogMode.ACTIVE)
         self.ctx.navigator.go_home()
         rois = self.ctx.bot_cfg.regions.get("rois", {})
+        t_start = time.monotonic()
         before_val, before_raw = self.ctx.guard.read_diamonds_stable(self.cap, rois=rois)
+        self.log.info("[%s] Bắt đầu (KC=%s)", self.name, before_raw or before_val)
 
         try:
             self.execute()
         finally:
             self.ctx.watchdog.set_mode(WatchdogMode.ACTIVE)
-            self.ctx.navigator.go_home()
+            try:
+                self.ctx.navigator.go_home()
+            except Exception as exc:
+                self.log.warning("[%s] Lỗi go_home trong cleanup: %s", self.name, exc)
+                gc.collect()
 
         after_img = self.cap()
         after_val, after_raw = self.ctx.guard.read_diamonds_stable(lambda: after_img, rois=rois, max_tries=2)
@@ -262,6 +331,14 @@ class BaseTask:
             after_raw=after_raw,
             evidence_img=after_img,
             allowed_kc=self.allowed_diamond_spend(),
+        )
+        self.log.info(
+            "[%s] Hoàn tất trong %.1fs (KC: %s -> %s, ok=%s)",
+            self.name,
+            time.monotonic() - t_start,
+            before_raw or before_val,
+            after_raw or after_val,
+            ok,
         )
         gc.collect()
         return ok

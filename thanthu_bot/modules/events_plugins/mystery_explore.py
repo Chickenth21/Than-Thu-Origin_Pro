@@ -63,6 +63,7 @@ class MysteryExplorePlugin(EventPlugin):
                     scanner.navigator.dismiss_popups(max_steps=2)
                     break
             scanner.tap(int(close_xy[0]), int(close_xy[1]), delay=0.45, fast=True)
+        scanner.log.info("[Plugin:mystery_explore] Hoàn tất Thám hiểm kỳ thú (%d nút).", len(nodes))
         return True
 
 

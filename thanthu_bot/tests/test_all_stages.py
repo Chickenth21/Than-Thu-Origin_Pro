@@ -19,20 +19,28 @@ if str(BOT_ROOT) not in sys.path:
 from core.adb_client import AdbClient, TouchCapabilities
 from core.base_task import DeviceLoggerAdapter, TaskContext
 from core.config_loader import DeviceConfig, load_bot_config
-from core.context_engine import ContextEngine
+from core.context_engine import ContextEngine, ContextPlan
 from core.diamond_guard import DiamondGuard
 from core.humanizer import Humanizer
 from core.navigator import Navigator, ScreenState
 from core.ocr_engine import RapidOcrPool
 from core.state_manager import StateManager
-from core.vision import TemplateLibrary, is_screen_dimmed
-from core.watchdog import Watchdog, WatchdogMode
+from core.vision import (
+    TemplateLibrary,
+    classify_lucky_flip_tile,
+    evaluate_nurture_result,
+    is_screen_dimmed,
+)
+from core.watchdog import Watchdog, WatchdogMode, get_available_virtual_mb
+import main as main_mod
 from main import DeviceRunner
+from modules.adventure_daily import AdventureDailyTask
 from modules.aether_paradise import AetherParadiseTask
 from modules.elemental_trial import ElementalTrialTask, parse_reset_timer_seconds, score_element_node
 from modules.events_plugins import load_enabled_plugins
 from modules.events_plugins.pocket_search import plan_lucky_flip_next_cells
 from modules.fishing import FishingTask
+from modules.pocket_power import PocketPowerTask
 from utils.telegram_bot import TelegramNotifier
 
 
@@ -138,11 +146,23 @@ class AllStagesAcceptanceTests(unittest.TestCase):
             )
             self.assertTrue(ok_compact)
 
-            # Layer 1 blue pixel diamond detection strictly inside ROI
+            # Layer 1 blue pixel diamond detection strictly inside button-sized ROI (<=240x120)
             paid_frame = np.zeros((720, 1280, 3), dtype=np.uint8)
             paid_frame[300:340, 500:560] = (230, 180, 20)  # Blue/cyan HSV ~ 97
             self.assertTrue(ctx.guard.has_paid_marker(paid_frame, (490, 290, 580, 350), check_ocr=False))
             self.assertFalse(ctx.guard.has_paid_marker(paid_frame, (100, 100, 200, 200), check_ocr=False))
+
+            # Wide ocean-blue fishing/elemental backgrounds must NOT false-trigger blue diamond HSV
+            ocean_frame = np.full((720, 1280, 3), (225, 165, 25), dtype=np.uint8)
+            self.assertFalse(ctx.guard.has_paid_marker(ocean_frame, (300, 180, 980, 620), check_ocr=False))
+            self.assertFalse(ctx.guard.has_diamond_or_fxu_only("Mua vat pham 60K Vang"))
+            self.assertTrue(ctx.guard.has_diamond_or_fxu_only("Tieu hao 10 FXu"))
+            self.assertTrue(ctx.guard.has_diamond_or_fxu_only("Can 50 KC de mua"))
+
+            # Formation 18+ blue badge at (1085,515,1245,582) must NOT false-trigger bottom-right Thử thách button
+            badge_18_frame = np.zeros((720, 1280, 3), dtype=np.uint8)
+            badge_18_frame[515:582, 1085:1245] = (230, 160, 20)
+            self.assertFalse(ctx.guard.is_paid_button(badge_18_frame, (1080, 622, 1235, 678)))
 
     # Test 2: False-positive / Reverse trap (free claims allowed, spend prompts blocked)
     def test_2_reverse_trap_whitelist_and_post_click(self) -> None:
@@ -295,11 +315,38 @@ class AllStagesAcceptanceTests(unittest.TestCase):
             self.assertEqual(kind, "buff")
             self.assertGreater(sc, 300.0)
 
-    # Test 6: Multi-instance concurrency + 4 hot plugins + DeviceRunner 11 modules
+    # Test 6: Multi-instance concurrency + 6 hot plugins + DeviceRunner 14 modules + P0/P1 helpers
     def test_6_multi_instance_plugins_and_runner_registry(self) -> None:
         plugins = load_enabled_plugins(self.cfg.events_registry)
-        self.assertEqual([p.name for p in plugins], ["lucky_box", "carnival", "mystery_explore", "pocket_search"])
+        self.assertEqual(
+            [p.name for p in plugins],
+            ["lucky_box", "carnival", "mystery_explore", "mining_treasure", "lucky_flip", "pocket_search"],
+        )
         self.assertEqual(plan_lucky_flip_next_cells([(2, 0)], {(0, 0), (1, 0), (2, 0)}), [(2, 1), (2, 2), (2, 3), (2, 4)])
+
+        # P0 Held-Item Lv.31 selector strictly skips locked Slot 3
+        chosen_slot = PocketPowerTask.select_held_item_target({1: 31, 3: 5, 5: 25, 4: 28, 2: 25, 6: 31})
+        self.assertEqual(chosen_slot, 5)
+        self.assertIsNone(PocketPowerTask.select_held_item_target({1: 31, 3: 5, 5: 31, 4: 31, 2: 31, 6: 31}))
+
+        # P1 Lv.90+ Dungeon Guard level parser
+        self.assertEqual(AdventureDailyTask.parse_player_level("Lv.92"), 92)
+        self.assertEqual(AdventureDailyTask.parse_player_level("Lv.62"), 62)
+
+        # P0 Bồi dưỡng color evaluator (green > red -> True)
+        nurture_good = np.zeros((720, 1280, 3), dtype=np.uint8)
+        nurture_good[250:290, 720:780] = (0, 220, 0)
+        nurture_good[250:260, 820:830] = (0, 0, 220)
+        self.assertTrue(evaluate_nurture_result(nurture_good))
+
+        # P2 Lucky Flip tile classifier ('prize_hit', 'empty', 'unflipped')
+        lf_img = np.zeros((720, 1280, 3), dtype=np.uint8)
+        lf_img[170:250, 390:470] = (20, 200, 240)  # Glowing gold prize tile
+        lf_img[170:250, 530:610] = (40, 40, 40)    # Dark empty flipped slot
+        lf_img[170:250, 670:750] = (140, 130, 120) # Covered card back
+        self.assertEqual(classify_lucky_flip_tile(lf_img, 430, 210), "prize_hit")
+        self.assertEqual(classify_lucky_flip_tile(lf_img, 570, 210), "empty")
+        self.assertEqual(classify_lucky_flip_tile(lf_img, 710, 210), "unflipped")
 
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -317,13 +364,124 @@ class AllStagesAcceptanceTests(unittest.TestCase):
 
             self.assertEqual(len(results), 3)
             for dev_id, count in results:
-                self.assertEqual(count, 11)
+                self.assertEqual(count, 14)
                 self.assertTrue((root / f"state_{dev_id}.json").exists())
 
-            self.assertEqual(len(DeviceRunner.modules_for_stage("1")), 6)
-            self.assertEqual(len(DeviceRunner.modules_for_stage("2")), 4)
+            self.assertEqual(len(DeviceRunner.modules_for_stage("1")), 8)
+            self.assertEqual(len(DeviceRunner.modules_for_stage("2")), 5)
             self.assertEqual(len(DeviceRunner.modules_for_stage("3")), 1)
-            self.assertEqual(len(DeviceRunner.modules_for_stage("all")), 11)
+            self.assertEqual(len(DeviceRunner.modules_for_stage("all")), 14)
+
+    # Test 7: Watchdog.observe() throttled freeze check & Protocol B ABS_MT_PRESSURE/BTN_TOOL_FINGER
+    def test_7_watchdog_observe_and_touch_pressure(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            ctx = self._make_ctx(Path(td))
+            wd = ctx.watchdog
+            restarted = {"count": 0}
+            wd.adb.restart_game = lambda wait_seconds=8.0: restarted.__setitem__("count", restarted["count"] + 1)  # type: ignore[method-assign]
+            blank = np.zeros((720, 1280, 3), dtype=np.uint8)
+
+            wd.set_mode(WatchdogMode.ACTIVE)
+            self.assertEqual(wd.observe(blank, min_interval_sec=2.0, now_ts=100.0), "ok")
+            # Throttled call inside min_interval_sec returns ok without resetting timer
+            self.assertEqual(wd.observe(blank, min_interval_sec=2.0, now_ts=101.0), "ok")
+            # After 200s (>180s timeout), identical frame must trigger restart!
+            self.assertEqual(wd.observe(blank, min_interval_sec=2.0, now_ts=300.0), "restarted_game")
+            self.assertEqual(restarted["count"], 1)
+
+            # Capture deadlock auto-reboot threshold (2x retry, 3rd triggers reboot_emulator)
+            rebooted = {"count": 0}
+            wd.adb.reboot_emulator = lambda wait_seconds=35.0: rebooted.__setitem__("count", rebooted["count"] + 1) or True  # type: ignore[method-assign]
+            wd.adb.ensure_connected = lambda: "emulator-5556"  # type: ignore[method-assign]
+            wd.adb.launch_game = lambda wait_seconds=10.0: None  # type: ignore[method-assign]
+            self.assertEqual(wd.report_capture_failure("timeout"), "retry")
+            wd.report_capture_ok()
+            self.assertEqual(wd.report_capture_failure("timeout"), "retry")
+            self.assertEqual(wd.report_capture_failure("timeout"), "retry")
+            self.assertEqual(wd.report_capture_failure("timeout"), "rebooted_emulator")
+            self.assertEqual(rebooted["count"], 1)
+
+            # Live-like Protocol B with pressure + tool finger
+            adb = AdbClient("D:\\LDPlayer\\LDPlayer9\\adb.exe", device_id="emulator-5556")
+            adb._touch_caps = TouchCapabilities(
+                device_path="/dev/input/event2",
+                max_x=1279,
+                max_y=719,
+                protocol="B",
+                has_btn_touch=True,
+                has_pressure=True,
+                has_tool_finger=True,
+            )
+            proc = _DummyProc()
+            adb._touch_proc = proc  # type: ignore[assignment]
+            with adb.hold_touch(1160, 565):
+                pass
+            sent = proc.stdin.getvalue()
+            self.assertIn("sendevent /dev/input/event2 3 58 1", sent)
+            self.assertIn("sendevent /dev/input/event2 1 325 1", sent)
+            self.assertIn("sendevent /dev/input/event2 3 58 0", sent)
+            self.assertIn("sendevent /dev/input/event2 1 325 0", sent)
+            self.assertIn("sendevent /dev/input/event2 3 57 -1", sent)
+
+    # Test 8: Fishing no_bait before paid check & DeviceRunner.run_scheduled_cycle() triggers
+    def test_8_fishing_no_bait_vs_paid_and_scheduled_cycle(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            ctx = self._make_ctx(Path(td))
+            ctx.dry_run = False
+            no_bait_img = np.full((720, 1280, 3), 245, dtype=np.uint8)
+            cv2.putText(no_bait_img, "Khong du moi cau", (420, 330), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (20, 20, 20), 2)
+            paid_img = np.full((720, 1280, 3), 245, dtype=np.uint8)
+            cv2.putText(paid_img, "Xac nhan tieu hao 50 KC", (380, 330), cv2.FONT_HERSHEY_SIMPLEX, 0.85, (20, 20, 20), 2)
+
+            ft = FishingTask(ctx)
+            ft.tap = lambda *a, **k: None  # type: ignore[method-assign]
+            ft.cap = lambda: no_bait_img  # type: ignore[method-assign]
+            self.assertEqual(ft._play_single_cast(1), "no_bait")
+            ft.cap = lambda: paid_img  # type: ignore[method-assign]
+            self.assertEqual(ft._play_single_cast(2), "paid")
+
+            # Scheduled cycle triggers once daily_full_pipeline is done
+            ctx2 = self._make_ctx(Path(td) / "sched")
+            ctx2.state.mark_done_today("daily_full_pipeline")
+            runner = DeviceRunner(ctx2)
+            runner.ctx.adb.ensure_connected = lambda: "emulator-5556"  # type: ignore[method-assign]
+            runner.ctx.state.mark_ran("periodic_events_scan")
+            ran: list[str] = []
+            for key in ("stamina", "elemental_trial", "daily_basic", "arena_indigo", "events_scanner"):
+                runner.tasks[key].run = lambda k=key: (ran.append(k) or True)  # type: ignore[method-assign]
+            plan = ContextPlan(
+                drain_stamina_now=True,
+                in_reset_cooldown=False,
+                arena_snipe_window=True,
+                elemental_recheck_due=True,
+                active_feast_windows=["lunch"],
+            )
+            runner.refresh_context = lambda ensure_home=False: ({"stamina_raw": "145/156"}, plan)  # type: ignore[method-assign]
+            runner.run_scheduled_cycle(stage="all")
+            self.assertEqual(ran, ["stamina", "elemental_trial", "daily_basic", "arena_indigo"])
+
+            # RAM Guard: low virtual memory triggers reboot once and respects cooldown; high virtual memory skips
+            avail = get_available_virtual_mb()
+            self.assertTrue(avail is None or avail > 0.0)
+            runner.ctx.dry_run = False
+            reboots = {"n": 0}
+            runner.ctx.adb.reboot_emulator = lambda wait_seconds=45.0: reboots.__setitem__("n", reboots["n"] + 1) or True  # type: ignore[method-assign]
+            runner.ctx.adb.launch_game = lambda wait_seconds=12.0: None  # type: ignore[method-assign]
+            runner.ctx.navigator.go_home = lambda max_steps=18: True  # type: ignore[method-assign]
+            orig_getter = main_mod.get_available_virtual_mb
+            try:
+                main_mod.get_available_virtual_mb = lambda: 3000.0  # type: ignore[assignment]
+                self.assertFalse(runner._check_host_memory_guard(2048.0))
+                self.assertEqual(reboots["n"], 0)
+
+                main_mod.get_available_virtual_mb = lambda: 1200.0  # type: ignore[assignment]
+                self.assertTrue(runner._check_host_memory_guard(2048.0))
+                self.assertEqual(reboots["n"], 1)
+                # Cooldown prevents immediate reboot storm
+                self.assertFalse(runner._check_host_memory_guard(2048.0))
+                self.assertEqual(reboots["n"], 1)
+            finally:
+                main_mod.get_available_virtual_mb = orig_getter  # type: ignore[assignment]
 
 
 if __name__ == "__main__":

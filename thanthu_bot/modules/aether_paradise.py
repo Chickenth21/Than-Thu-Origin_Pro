@@ -9,7 +9,7 @@ import cv2
 import numpy as np
 
 from core.base_task import BaseTask
-from core.vision import ROI, find_orange_buttons, find_red_dots, find_template
+from core.vision import ROI, find_orange_buttons, find_red_dots, find_template, frame_similarity
 
 
 class AetherParadiseTask(BaseTask):
@@ -260,6 +260,37 @@ class AetherParadiseTask(BaseTask):
             return True
         return opened_free
 
+    def _handle_quick_assistant_if_present(self, img: np.ndarray) -> bool:
+        """Handle Lv.70+ Trợ lý thường ngày / Vượt tầng nhanh screen (Celsius #108, 0 KC)."""
+        hdr_txt = self.ocr.normalize_vn(self.ocr.read_text(img, roi=(280, 60, 1000, 180), upscale=1.6))
+        bot_txt = self.ocr.normalize_vn(self.ocr.read_text(img, roi=(240, 520, 1040, 670), upscale=1.6))
+        if not any(k in f"{hdr_txt} {bot_txt}" for k in ("vuot tang nhanh", "chon ngau nhien", "tro ly")):
+            return False
+
+        # Score the 3 buff attribute choices if visible across (330, 640, 940), else tap Tiếp theo
+        best_cx = None
+        best_score = -1e9
+        for cx in (330, 640, 940):
+            txt = self.ocr.read_text(img, roi=(cx - 125, 250, cx + 125, 480), upscale=1.6)
+            if not txt:
+                continue
+            kind, sc = self.score_card("Buff", txt)
+            if kind == "buff" and sc > best_score:
+                best_score = sc
+                best_cx = cx
+        if best_cx is not None:
+            self.tap(best_cx, 380, label="Trợ lý Aether -> chọn Buff tối ưu", delay=0.7)
+
+        for b in find_orange_buttons(img, roi=(360, 535, 1060, 665), min_area=600):
+            if self.guard.is_paid_button(img, b.bbox):
+                continue
+            bt = self.ocr.normalize_vn(self.ocr.read_text(img, roi=b.bbox, upscale=1.7))
+            if any(k in bt for k in ("tiep theo", "xac nhan", "vuot", "nhan")) and "ngau nhien" not in bt:
+                self.tap(b.x, b.y, label=f"Trợ lý Aether -> {bt}", delay=1.1)
+                self.navigator.dismiss_popups(max_steps=2)
+                return True
+        return False
+
     def _handle_open_modal_or_battle(
         self,
         img: np.ndarray,
@@ -268,8 +299,28 @@ class AetherParadiseTask(BaseTask):
         chest_opened: List[int],
         max_free: int = 1,
     ) -> bool:
+        if self._handle_quick_assistant_if_present(img):
+            self.log.info("[Aether][Modal] Xử lý Trợ lý Aether / Vượt tầng nhanh.")
+            return True
+
+        welcome_txt = self.ocr.normalize_vn(self.ocr.read_text(img, roi=(330, 220, 950, 445), upscale=1.6))
+        if "quet thang" in welcome_txt or "thanh tich hom qua" in welcome_txt:
+            for b in find_orange_buttons(img, roi=(380, 430, 900, 540), min_area=600):
+                if not self.guard.is_paid_button(img, b.bbox):
+                    self.log.info("[Aether][Modal] Xác nhận quét thẳng Aether (%r).", welcome_txt[:55])
+                    self.tap(b.x, b.y, label="Xác nhận quét thẳng tầng Aether", delay=1.4)
+                    self.navigator.dismiss_popups(max_steps=3)
+                    return True
+
+        start_adv = self.ocr.normalize_vn(self.ocr.read_text(img, roi=(490, 430, 790, 540), upscale=1.6))
+        if "bat dau tham hiem" in start_adv:
+            self.log.info("[Aether][Modal] Nhấn Bắt đầu thám hiểm Aether.")
+            self.tap(640, 485, label="Bắt đầu thám hiểm Aether", delay=1.4)
+            return True
+
         portal_txt = self.ocr.normalize_vn(self.ocr.read_text(img, roi=(240, 180, 1040, 640), upscale=1.5))
         if any(k in portal_txt for k in ("tang tiep", "vao tang", "sang tang", "hoan thanh tang")):
+            self.log.info("[Aether][Modal] Cổng sang tầng mới (%r).", portal_txt[:80])
             for b in find_orange_buttons(img, roi=(360, 400, 920, 580), min_area=700):
                 if not self.guard.is_paid_button(img, b.bbox):
                     self.tap(b.x, b.y, label="Vào tầng tiếp theo Aether", delay=1.3)
@@ -282,18 +333,38 @@ class AetherParadiseTask(BaseTask):
         chest_right = self.ocr.normalize_vn(self.ocr.read_text(img, roi=(760, 620, 1060, 690), upscale=1.8))
         skip_roi: ROI = tuple(self._acfg().get("chest_skip_roi", [270, 575, 490, 655]))
         chest_skip = find_orange_buttons(img, roi=skip_roi, min_area=1500)
-        if "sang trong" in chest_hdr or "ruong" in chest_hdr or "con co the mo" in chest_right or bool(chest_skip):
+        left_btn_txt = (
+            self.ocr.normalize_vn(self.ocr.read_text(img, roi=chest_skip[0].bbox, upscale=1.7)) if chest_skip else ""
+        )
+        right_btn_txt = self.ocr.normalize_vn(self.ocr.read_text(img, roi=(760, 520, 1060, 675), upscale=1.6))
+        is_chest_modal = (
+            "sang trong" in chest_hdr
+            or "ruong" in chest_hdr
+            or "con co the mo" in chest_right
+            or (
+                bool(chest_skip)
+                and (
+                    "bo qua" in left_btn_txt
+                    or "mo" in right_btn_txt
+                    or self._is_free_chest_green(img, roi=tuple(self._acfg().get("free_chest_green_roi", [855, 550, 955, 585])))
+                )
+            )
+        )
+        if is_chest_modal:
+            self.log.info("[Aether][Modal] Xử lý Rương Aether (hdr=%r, left=%r).", chest_hdr[:60], left_btn_txt[:30])
             return self._handle_chest_if_present(chest_opened, max_free)
 
         if tmpl_vn is not None:
             mv = find_template(img, tmpl_vn, 0.76, roi=(280, 460, 980, 680))
             if mv is not None and not self.guard.is_paid_button(img, mv.bbox):
+                self.log.info("[Aether][Modal] Vượt nhanh Aether tại (%d,%d).", mv.x, mv.y)
                 self.tap(mv.x, mv.y, label="Vượt nhanh Aether", delay=1.2)
                 self.navigator.dismiss_popups(max_steps=2)
                 return True
 
         mt = find_template(img, tmpl_tt, 0.74, roi=(280, 460, 1240, 700)) if tmpl_tt is not None else None
         if mt is not None and not self.guard.is_paid_button(img, mt.bbox):
+            self.log.info("[Aether][Modal] Thử thách Aether tại (%d,%d).", mt.x, mt.y)
             self.tap(mt.x, mt.y, label="Thử thách Aether", delay=1.3)
             self.wait_and_skip_battle(max_wait_rounds=18)
             return True
@@ -310,12 +381,14 @@ class AetherParadiseTask(BaseTask):
                         break
             if (is_formation or start_btn is not None) and not self.guard.has_paid_marker(img, (1060, 600, 1255, 700), check_ocr=True):
                 tx, ty = (start_btn.x, start_btn.y) if start_btn is not None else (1156, 650)
+                self.log.info("[Aether][Modal] Xác nhận chiến đấu Aether (top_hdr=%r, xy=(%d,%d)).", top_hdr[:40], tx, ty)
                 self.tap(tx, ty, label="Xác nhận chiến đấu Aether", delay=1.4)
                 self.wait_and_skip_battle(max_wait_rounds=18)
                 return True
 
         mid_hdr = self.ocr.normalize_vn(self.ocr.read_text(img, roi=(360, 90, 920, 200), upscale=1.6))
         if "cua hang" in mid_hdr or "thuong nhan" in mid_hdr:
+            self.log.info("[Aether][Modal] Đóng Thương nhân / Cửa hàng Aether (%r).", mid_hdr[:40])
             self.navigator.dismiss_popups(max_steps=3)
             return True
         return False
@@ -326,26 +399,27 @@ class AetherParadiseTask(BaseTask):
             return
 
         acfg = self._acfg()
-        adv_xy = tuple(self.coords.get("adventure", [1100, 468]))
-        self.tap(*adv_xy, label="Mở Phiêu Lưu (Aether)", delay=1.3)
-        if self.navigator.is_home(self.cap()):
-            self.tap(*adv_xy, label="Mở lại Phiêu Lưu", delay=1.3)
-
-        sw = acfg.get("adventure_swipe", [1050, 400, 260, 400])
-        self.swipe(int(sw[0]), int(sw[1]), int(sw[2]), int(sw[3]), duration_ms=400, delay=0.8)
-        ex, ey = tuple(acfg.get("entry", [300, 400]))
-        self.tap(ex, ey, label="Mở Thiên đường Aether", delay=1.5)
+        if not self.open_adventure_card(("thien du", "thien dudng", "aether", "dinh cao"), "Mở Thiên đường Aether"):
+            self.log.warning("[Aether] Không tìm thấy thẻ Thiên đường Aether trên Phiêu Lưu -> thoát an toàn.")
+            self.navigator.go_home()
+            return
 
         tmpl_vn = self.templates.get("btn_aether_vuot_nhanh")
         tmpl_tt = self.templates.get("btn_aether_thu_thach")
         init_img = self.cap()
-        init_hdr = self.ocr.normalize_vn(self.ocr.read_text(init_img, roi=(102, 10, 415, 74), upscale=1.8))
+        init_hdr = self.ocr.normalize_vn(self.ocr.read_text(init_img, roi=(70, 10, 520, 75), upscale=1.8))
+        floor_init = self.ocr.normalize_vn(self.ocr.read_text(init_img, roi=(15, 600, 385, 665), upscale=1.6))
+        if any(bad in init_hdr for bad in ("phieu luu", "adventure", "cau ca", "fishing", "nguyen to", "con duong", "phu ban", "dieu phai")):
+            self.log.warning("[Aether] Đang ở sai màn (%r) -> thoát an toàn.", init_hdr)
+            self.navigator.go_home()
+            return
         has_modal = (
             (tmpl_vn is not None and find_template(init_img, tmpl_vn, 0.76, roi=(280, 460, 980, 680)) is not None)
             or (tmpl_tt is not None and find_template(init_img, tmpl_tt, 0.74, roi=(280, 460, 1240, 700)) is not None)
+            or self._handle_quick_assistant_if_present(init_img)
         )
-        if "aether" not in init_hdr and "thien du" not in init_hdr and not self._detect_active_cards(init_img) and not has_modal:
-            self.log.warning("[Aether] Không vào đúng màn Aether (header=%r) -> thoát an toàn.", init_hdr)
+        if "aether" not in init_hdr and "thien du" not in init_hdr and "tang" not in floor_init and not has_modal:
+            self.log.warning("[Aether] Không vào đúng màn Aether (header=%r, floor=%r) -> thoát an toàn.", init_hdr, floor_init)
             self.navigator.go_home()
             return
 
@@ -356,6 +430,9 @@ class AetherParadiseTask(BaseTask):
         last_sig: Optional[str] = None
         tried_rank = 0
         last_floor_key = ""
+        last_room_key = ""
+        modal_streak = 0
+        prev_modal_img: Optional[np.ndarray] = None
 
         for step in range(120):
             if step % 5 == 0:
@@ -367,13 +444,30 @@ class AetherParadiseTask(BaseTask):
             if self._handle_open_modal_or_battle(img, tmpl_vn, tmpl_tt, chest_opened, max_free=1):
                 last_sig = None
                 tried_rank = 0
+                if prev_modal_img is not None and frame_similarity(prev_modal_img, img) >= 0.96:
+                    modal_streak += 1
+                else:
+                    modal_streak = 1
+                prev_modal_img = img
+                if modal_streak >= 6:
+                    hdr_dbg = self.ocr.normalize_vn(self.ocr.read_text(img, roi=(102, 10, 800, 85), upscale=1.5))
+                    mid_dbg = self.ocr.normalize_vn(self.ocr.read_text(img, roi=(240, 150, 1040, 580), upscale=1.4))
+                    self.log.warning("[Aether] Kẹt modal lặp lại (%dx, hdr=%r, mid=%r) -> thoát an toàn.", modal_streak, hdr_dbg[:50], mid_dbg[:70])
+                    self.navigator.dismiss_popups(max_steps=3)
+                    break
                 continue
+            modal_streak = 0
+            prev_modal_img = None
 
             room_txt = self.ocr.normalize_vn(self.ocr.read_text(img, roi=floor_roi, upscale=1.5))
+            rm_key = re.sub(r"[^a-z0-9:/]+", "", room_txt)
+            if rm_key and rm_key != last_room_key:
+                last_room_key = rm_key
+                chest_opened[0] = 0
             fm = re.search(r"tang\s*(\d+)", room_txt)
             if fm and fm.group(1) != last_floor_key:
                 last_floor_key = fm.group(1)
-                chest_opened[0] = 0
+                self.log.info("[Aether] Đang ở Tầng %s (%r).", last_floor_key, room_txt)
 
             if "lam moi" in room_txt or "hoan thanh" in room_txt:
                 self.log.info("[Aether] Đã hoàn tất 7 tầng Aether (%s).", room_txt)
@@ -421,10 +515,12 @@ class AetherParadiseTask(BaseTask):
                     tried_rank = 0
                     continue
                 self.log.info("[Aether] Không còn thẻ hoạt động tại '%s' -> dừng.", room_txt)
+                if "tang 7" in room_txt and "10/10" in room_txt:
+                    self.state.mark_done_today(self.name)
                 break
 
             candidates.sort(key=lambda c: c[0], reverse=True)
-            sig = f"{room_txt}|{[(c[1], c[2]) for c in candidates]}"
+            sig = f"{room_txt}|{[(c[1], c[2] // 40) for c in candidates]}"
             if sig == last_sig:
                 tried_rank += 1
             else:
@@ -442,8 +538,12 @@ class AetherParadiseTask(BaseTask):
             if kind in ("buff", "revive", "heal", "merchant"):
                 self.navigator.dismiss_popups(max_steps=2)
             elif kind == "event":
-                if not self.guard.has_paid_marker(self.cap(), (220, 140, 1060, 680), check_ocr=True):
-                    self.claim_safe_buttons(roi=(240, 300, 1040, 680), max_clicks=1, use_whitelist=True)
+                self.claim_safe_buttons(
+                    roi=(240, 220, 1040, 680),
+                    max_clicks=1,
+                    use_whitelist=False,
+                    extra_blacklist=("mua", "kc", "fxu", "tieu hao", "nap"),
+                )
                 self.navigator.dismiss_popups(max_steps=2)
             elif kind == "chest":
                 self._handle_chest_if_present(chest_opened, max_free=1)

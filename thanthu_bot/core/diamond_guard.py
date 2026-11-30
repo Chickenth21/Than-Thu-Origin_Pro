@@ -84,11 +84,26 @@ class DiamondGuard:
             return True
         return any(kw in norm for kw in ("fxu", "vnd", "tieu hao", "nap", "mua", "mo khoa", "gia han", "phat", "kc"))
 
+    def has_diamond_or_fxu_only(self, text: str) -> bool:
+        """Check strictly for Diamond/FXu/real-money indicators without rejecting the generic word 'mua' (e.g., Gold buy modals)."""
+        norm = self.ocr.normalize_vn(text)
+        if not norm:
+            return False
+        if re.search(r"\b\d+\s*(kc|fxu|vnd)\b", norm):
+            return True
+        if re.search(r"\bkc\b", norm):
+            return True
+        return any(kw in norm for kw in ("fxu", "vnd", "kim cuong", "nap", "mo khoa", "gia han"))
+
     def is_paid_button(self, img: np.ndarray, bbox: ROI) -> bool:
         """Layer 1: localized check inside button pill + 40px header strip above it."""
         bx1, by1, bx2, by2 = bbox
         btn_roi = (max(0, bx1 - 6), max(0, by1 - 6), min(1280, bx2 + 6), min(720, by2 + 6))
-        above_roi = (max(0, bx1 - 4), max(0, by1 - 40), min(1280, bx2 + 4), min(720, by1 + 2))
+        above_y1 = max(0, by1 - 40)
+        # On Formation screens, the blue '18+' rating badge sits at (1085, 515, 1245, 582) above Thử thách
+        if bx1 >= 1000 and by1 >= 580:
+            above_y1 = max(586, by1 - 24)
+        above_roi = (max(0, bx1 - 4), above_y1, min(1280, bx2 + 4), min(720, by1 + 2))
 
         for roi in (btn_roi, above_roi):
             for tmpl in self._diamond_tmpls():
@@ -102,8 +117,14 @@ class DiamondGuard:
                 return True
         return False
 
-    def has_paid_marker(self, img: np.ndarray, roi: ROI, check_ocr: bool = True) -> bool:
-        """Localized strict check strictly INSIDE `roi` (does not bleed 40px upward)."""
+    def has_paid_marker(
+        self,
+        img: np.ndarray,
+        roi: ROI,
+        check_ocr: bool = True,
+        check_blue_hsv: bool = True,
+    ) -> bool:
+        """Localized strict check inside `roi`. Blue HSV only runs on small button-sized ROIs (<=240x120)."""
         x1, y1, x2, y2 = roi
         bounded: ROI = (max(0, x1), max(0, y1), min(1280, x2), min(720, y2))
         if bounded[2] <= bounded[0] or bounded[3] <= bounded[1]:
@@ -111,9 +132,11 @@ class DiamondGuard:
         for tmpl in self._diamond_tmpls():
             if find_template(img, tmpl, threshold=self.match_thresh, roi=bounded) is not None:
                 return True
-        patch = img[bounded[1]:bounded[3], bounded[0]:bounded[2]]
-        if self._has_blue_diamond_hsv(patch):
-            return True
+        rw, rh = bounded[2] - bounded[0], bounded[3] - bounded[1]
+        if check_blue_hsv and rw <= 240 and rh <= 120:
+            patch = img[bounded[1]:bounded[3], bounded[0]:bounded[2]]
+            if self._has_blue_diamond_hsv(patch):
+                return True
         if check_ocr:
             txt = self.ocr.read_text(img, roi=bounded, upscale=1.7)
             if self.has_paid_keyword_in_cost_area(txt):

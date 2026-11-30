@@ -1,6 +1,7 @@
 reset_hour: 5
 reset_cooldown_minutes: 15
-loop_interval_seconds: 300
+loop_interval_seconds: 60
+min_free_virtual_mb: 512
 overflow_stamina_pct: 0.85
 sleep_drain_start_hour: 22
 arena_snipe_hour: 21
@@ -22,7 +23,7 @@ poke_feast_windows:
     end_hour: 24
 
 rest_break:
-  enabled: true
+  enabled: false
   every_minutes: 120
   duration_minutes: 15
 

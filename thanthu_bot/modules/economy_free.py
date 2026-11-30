@@ -151,11 +151,13 @@ class EconomyFreeTask(BaseTask):
             strip = img_m[360:520, 440:840]
             mhsv = cv2.cvtColor(strip, cv2.COLOR_BGR2HSV)
             modal_blue = int(np.count_nonzero((mhsv[:, :, 0] >= 86) & (mhsv[:, :, 0] <= 132) & (mhsv[:, :, 1] >= 80) & (mhsv[:, :, 2] >= 115)))
-            if modal_blue < 18 and not self.guard.is_paid_button(img_m, (520, 440, 760, 520)):
+            modal_txt = self.ocr.read_text(img_m, roi=(420, 260, 860, 540), upscale=1.6)
+            has_kc_tmpl = self.guard.has_paid_marker(img_m, (440, 360, 840, 520), check_ocr=False, check_blue_hsv=False)
+            if modal_blue < 18 and not has_kc_tmpl and not self.guard.has_diamond_or_fxu_only(modal_txt):
                 self.tap(640, 480, label=f"Mua vật phẩm Vàng ({bx},{by})", delay=0.9)
                 self.navigator.dismiss_popups(max_steps=2)
             else:
-                self.log.warning("[SAFETY][ShopGold] Chặn mua modal (%d,%d) blue_px=%d!", bx, by, modal_blue)
+                self.log.warning("[SAFETY][ShopGold] Chặn mua modal (%d,%d) blue_px=%d tmpl=%s!", bx, by, modal_blue, has_kc_tmpl)
                 self.tap(808, 190, delay=0.6)
         self.navigator.go_home()
 

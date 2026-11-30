@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import argparse
+import datetime as dt
+import gc
 import logging
 import sys
 import time
@@ -23,7 +25,7 @@ from core.navigator import Navigator  # noqa: E402
 from core.ocr_engine import RapidOcrPool  # noqa: E402
 from core.state_manager import StateManager  # noqa: E402
 from core.vision import TemplateLibrary, measure_topbar_peak_v  # noqa: E402
-from core.watchdog import Watchdog, WatchdogMode  # noqa: E402
+from core.watchdog import Watchdog, WatchdogMode, get_available_virtual_mb  # noqa: E402
 from modules.adventure_daily import AdventureDailyTask  # noqa: E402
 from modules.adventure_road import AdventureRoadTask  # noqa: E402
 from modules.aether_paradise import AetherParadiseTask  # noqa: E402
@@ -34,7 +36,10 @@ from modules.elemental_trial import ElementalTrialTask  # noqa: E402
 from modules.events_scanner import EventsScannerTask  # noqa: E402
 from modules.fishing import FishingTask  # noqa: E402
 from modules.guild import GuildTask  # noqa: E402
+from modules.pocket_power import PocketPowerTask  # noqa: E402
 from modules.stamina import StaminaDrainTask  # noqa: E402
+from modules.town import TownTask  # noqa: E402
+from modules.training import TrainingTask  # noqa: E402
 from utils.telegram_bot import TelegramNotifier  # noqa: E402
 
 
@@ -136,8 +141,23 @@ def build_device_context(
 class DeviceRunner:
     """Multi-account per-device 3-Stage orchestrator with context-aware scheduler & PAUSED Watchdog."""
 
-    STAGE1_ORDER: Tuple[str, ...] = ("daily_basic", "economy_free", "adventure_daily", "guild", "arena_indigo", "stamina")
-    STAGE2_ORDER: Tuple[str, ...] = ("adventure_road", "elemental_trial", "aether_paradise", "events_scanner")
+    STAGE1_ORDER: Tuple[str, ...] = (
+        "daily_basic",
+        "town",
+        "economy_free",
+        "adventure_daily",
+        "guild",
+        "arena_indigo",
+        "training",
+        "stamina",
+    )
+    STAGE2_ORDER: Tuple[str, ...] = (
+        "adventure_road",
+        "elemental_trial",
+        "aether_paradise",
+        "events_scanner",
+        "pocket_power",
+    )
     STAGE3_ORDER: Tuple[str, ...] = ("fishing",)
     FULL_ORDER: Tuple[str, ...] = STAGE1_ORDER + STAGE2_ORDER + STAGE3_ORDER
 
@@ -145,18 +165,22 @@ class DeviceRunner:
         self.ctx = ctx
         self.tasks: Dict[str, BaseTask] = {
             "daily_basic": DailyBasicTask(ctx),
+            "town": TownTask(ctx),
             "economy_free": EconomyFreeTask(ctx),
             "adventure_daily": AdventureDailyTask(ctx),
             "guild": GuildTask(ctx),
             "arena_indigo": ArenaIndigoTask(ctx),
+            "training": TrainingTask(ctx),
             "stamina": StaminaDrainTask(ctx),
             "adventure_road": AdventureRoadTask(ctx),
             "elemental_trial": ElementalTrialTask(ctx),
             "aether_paradise": AetherParadiseTask(ctx),
             "events_scanner": EventsScannerTask(ctx),
+            "pocket_power": PocketPowerTask(ctx),
             "fishing": FishingTask(ctx),
         }
         self._last_break_ts = time.monotonic()
+        self._last_ram_reboot_ts = 0.0
 
     @classmethod
     def modules_for_stage(cls, stage: str = "all") -> Tuple[str, ...]:
@@ -191,6 +215,21 @@ class DeviceRunner:
         )
         return snap.to_dict(), plan
 
+    def _refresh_time_flags(self, plan: ContextPlan) -> None:
+        """Keep time-sensitive flags fresh during long multi-module runs without extra screencaps."""
+        now = dt.datetime.now()
+        sched = self.ctx.bot_cfg.schedule
+        reset_h = int(sched.get("reset_hour", 5))
+        cooldown_m = int(sched.get("reset_cooldown_minutes", 15))
+        plan.in_reset_cooldown = (now.hour == reset_h and now.minute < cooldown_m)
+        snipe_h = int(sched.get("arena_snipe_hour", 21))
+        plan.arena_snipe_window = (now.hour == snipe_h and now.minute <= 25)
+        plan.active_feast_windows = [
+            str(win["name"])
+            for win in sched.get("poke_feast_windows", [])
+            if int(win["start_hour"]) <= now.hour < int(win["end_hour"])
+        ]
+
     def run_once(self, only_module: Optional[str] = None, stage: str = "all") -> bool:
         self.ctx.adb.ensure_connected()
         self.ctx.adb.probe_touch_device()
@@ -215,10 +254,25 @@ class DeviceRunner:
             self.ctx.log.info("Auto-Flex: Thể lực >=85%% -> ưu tiên chạy `stamina` trước.")
 
         for name in order:
+            self._refresh_time_flags(plan)
+            self.tasks[name].set_flex_plan(plan)
             ok = self.tasks[name].run()
             if not ok:
                 self.ctx.log.error("Dừng pipeline tại `%s` do cảnh báo Kim Cương!", name)
                 return False
+
+        if stage == "all" and not self.ctx.dry_run:
+            snap_post, plan_post = self.refresh_context(ensure_home=False)
+            if plan_post.drain_stamina_now:
+                self.ctx.log.info(
+                    "[Auto-Flex] Thể lực sau sự kiện đạt %s -> xả thể lực trước khi chốt nhiệm vụ.",
+                    snap_post.get("stamina_raw"),
+                )
+                self.tasks["stamina"].run()
+            self._refresh_time_flags(plan)
+            db = self.tasks.get("daily_basic")
+            if isinstance(db, DailyBasicTask):
+                db.claim_final_quests_only()
         return True
 
     def _send_daily_report(self, snap_d: dict, stage: str) -> None:
@@ -241,6 +295,10 @@ class DeviceRunner:
 
     def run_scheduled_cycle(self, stage: str = "all") -> None:
         self.ctx.adb.ensure_connected()
+        if not self.ctx.dry_run and not self.ctx.adb.is_game_foreground():
+            self.ctx.log.warning("Game %s không ở foreground -> khởi chạy lại & về Sảnh.", self.ctx.adb.package_name)
+            self.ctx.adb.launch_game(wait_seconds=8.0)
+            self.ctx.navigator.go_home()
         snap_d, plan = self.refresh_context(ensure_home=False)
         if plan.in_reset_cooldown:
             self.ctx.log.info("Đang trong reset cooldown -> bỏ qua chu kỳ này.")
@@ -276,30 +334,76 @@ class DeviceRunner:
             if self.tasks["events_scanner"].run() and not self.ctx.dry_run:
                 self.ctx.state.mark_ran("periodic_events_scan")
 
+    def _check_host_memory_guard(self, min_free_mb: float, cooldown_sec: float = 900.0) -> bool:
+        """Proactively restart LDPlayer when Windows available commit memory drops below threshold."""
+        if self.ctx.dry_run or min_free_mb <= 0:
+            return False
+        now = time.monotonic()
+        if self._last_ram_reboot_ts > 0.0 and (now - self._last_ram_reboot_ts) < cooldown_sec:
+            return False
+        avail_mb = get_available_virtual_mb()
+        if avail_mb is not None and avail_mb < min_free_mb:
+            self._last_ram_reboot_ts = now
+            self.ctx.log.warning(
+                "[RAM Guard] FreeVirtualMemory thấp (%.0f MB < %.0f MB) -> chủ động quit+launch LDPlayer để giải phóng RAM!",
+                avail_mb,
+                min_free_mb,
+            )
+            self.ctx.adb.reboot_emulator()
+            self.ctx.capture._prefer_socket = None
+            self.ctx.capture._prefer_raw = None
+            try:
+                self.ctx.adb.ensure_connected()
+                self.ctx.adb.launch_game(wait_seconds=12.0)
+                self.ctx.navigator.go_home()
+            except Exception as exc:
+                self.ctx.log.warning("[RAM Guard] Khởi chạy lại game sau reboot chưa hoàn tất: %s", exc)
+            return True
+        return False
+
     def loop_forever(self, stage: str = "all") -> None:
         sched = self.ctx.bot_cfg.schedule
-        interval = int(sched.get("loop_interval_seconds", 300))
+        interval = int(sched.get("loop_interval_seconds", 60))
+        min_free_virtual_mb = float(sched.get("min_free_virtual_mb", 512))
         rest_cfg = sched.get("rest_break", {})
-        rest_enabled = bool(rest_cfg.get("enabled", True))
+        rest_enabled = bool(rest_cfg.get("enabled", False))
         every_sec = float(rest_cfg.get("every_minutes", 120)) * 60.0
         rest_sec = float(rest_cfg.get("duration_minutes", 15)) * 60.0
 
         while True:
             try:
+                self._check_host_memory_guard(min_free_virtual_mb)
                 self.ctx.watchdog.set_mode(WatchdogMode.ACTIVE)
                 self.run_scheduled_cycle(stage=stage)
+            except KeyboardInterrupt:
+                self.ctx.log.info("Nhận tín hiệu dừng (KeyboardInterrupt) -> thoát loop an toàn.")
+                break
             except Exception as exc:
                 self.ctx.log.exception("Lỗi chu kỳ loop: %s", exc)
             finally:
+                try:
+                    self.ctx.adb.touch_up()
+                except Exception:
+                    pass
                 self.ctx.watchdog.set_mode(WatchdogMode.PAUSED)
+                gc.collect()
 
-            if rest_enabled and (time.monotonic() - self._last_break_ts) >= every_sec:
-                self.ctx.log.info("Nghỉ giải lao %.0f phút (Watchdog PAUSED)...", rest_sec / 60.0)
-                time.sleep(rest_sec)
-                self._last_break_ts = time.monotonic()
-            else:
-                self.ctx.log.info("Ngủ %d giây chờ chu kỳ tiếp (Watchdog PAUSED)...", interval)
-                time.sleep(interval)
+            try:
+                if rest_enabled and (time.monotonic() - self._last_break_ts) >= every_sec:
+                    self.ctx.log.info("Nghỉ giải lao %.0f phút (Watchdog PAUSED)...", rest_sec / 60.0)
+                    time.sleep(rest_sec)
+                    self._last_break_ts = time.monotonic()
+                else:
+                    self.ctx.log.info("Ngủ %d giây chờ chu kỳ tiếp (Watchdog PAUSED)...", interval)
+                    time.sleep(interval)
+            except KeyboardInterrupt:
+                self.ctx.log.info("Nhận tín hiệu dừng trong lúc ngủ -> thoát loop an toàn.")
+                break
+
+        try:
+            self.ctx.adb.close_touch_shell()
+        finally:
+            self.ctx.watchdog.set_mode(WatchdogMode.PAUSED)
 
 
 def check_core_for_device(ctx: TaskContext) -> str:
